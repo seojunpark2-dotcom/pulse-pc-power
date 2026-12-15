@@ -6,12 +6,34 @@ import os
 import re
 import socket
 import subprocess
+import sys
+import time
 import urllib.request
 from urllib.parse import urlsplit
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 ASSETS = Path(__file__).with_name("app")
+
+
+class PowerObservation:
+    def __init__(self):
+        self.transition = None
+
+    def accepted(self, action, now):
+        self.transition = (action, now, False)
+
+    def observe(self, online, now):
+        if self.transition:
+            action, started, disconnected = self.transition
+            if online and (disconnected or now - started >= 20):
+                self.transition = None
+            elif not online:
+                self.transition = (action, started, True)
+                return {"state": "unknown", "last_request": action}
+            else:
+                return {"state": "online", "pending": action}
+        return {"state": "online" if online else "unknown"}
 
 
 def magic_packet(mac):
@@ -32,6 +54,7 @@ def serve(config, role):
         raise ValueError("PULSE_TOKEN must contain at least 32 ASCII characters")
     auth = "Basic " + base64.b64encode(f"pulse:{secret}".encode()).decode()
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    observation = PowerObservation()
     if role == "bridge":
         endpoint = urlsplit(config["agent"])
         if (endpoint.scheme != "https" or not endpoint.hostname
@@ -92,9 +115,10 @@ def serve(config, role):
             if role == "windows":
                 return self.reply(200, {"state": "online"})
             try:
-                self.reply(200, agent("status"))
+                online = agent("status").get("state") == "online"
             except (OSError, ValueError):
-                self.reply(200, {"state": "unknown"})
+                online = False
+            self.reply(200, observation.observe(online, time.monotonic()))
 
         def do_POST(self):
             if not self.authorized():
@@ -107,8 +131,13 @@ def serve(config, role):
             try:
                 if role == "bridge" and action == "wake":
                     wake(config["mac"], config["broadcast"])
-                elif role == "bridge" and action == "shutdown":
+                elif role == "bridge" and action in ("sleep", "shutdown"):
                     agent(action)
+                    observation.accepted(action, time.monotonic())
+                elif role == "windows" and action == "sleep":
+                    subprocess.Popen([sys.executable, "-c",
+                        "import ctypes,time; time.sleep(2); "
+                        "ctypes.WinDLL('powrprof').SetSuspendState(0,0,0)"])
                 elif role == "windows" and action == "shutdown":
                     system_root = Path(os.environ["SystemRoot"])
                     subprocess.run(

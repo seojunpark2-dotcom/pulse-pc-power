@@ -1,7 +1,19 @@
 import unittest
 from unittest.mock import patch
 
-from pulse import magic_packet, wake
+from pulse import PowerObservation, magic_packet, wake
+
+
+class ObservationTests(unittest.TestCase):
+    def test_requested_transitions_do_not_claim_physical_state(self):
+        state = PowerObservation()
+        self.assertEqual(state.observe(False, 0), {"state": "unknown"})
+        for action in ("sleep", "shutdown"):
+            state.accepted(action, 1)
+            self.assertEqual(state.observe(True, 2), {"state": "online", "pending": action})
+            self.assertEqual(state.observe(False, 3), {"state": "unknown", "last_request": action})
+            self.assertEqual(state.observe(True, 4), {"state": "online"})
+            self.assertEqual(state.observe(False, 5), {"state": "unknown"})
 
 
 class WakeTests(unittest.TestCase):

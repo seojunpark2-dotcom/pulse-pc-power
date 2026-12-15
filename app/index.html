@@ -17,6 +17,7 @@ button:disabled{opacity:.5}button:focus-visible{outline:3px solid white}
 <header><img src="/icon.svg" width="35" height="35" alt="">Pulse</header>
 <section><h1>내 데스크톱</h1><p id="status" role="status">연결 확인 중</p>
 <button id="wake">전원 켜기 · 절전 해제</button>
+<button id="sleep" disabled>절전 모드</button>
 <button id="shutdown" disabled>PC 종료</button>
 <p id="feedback" role="status"></p><button id="refresh">상태 새로고침</button>
 </section></main><script>
@@ -24,12 +25,14 @@ const statusLine = document.getElementById('status');
 const feedback = document.getElementById('feedback');
 const wake = document.getElementById('wake');
 const shutdown = document.getElementById('shutdown');
+const sleep = document.getElementById('sleep');
 let busy = false;
 let online = false;
 let requestNumber = 0;
 function buttons() {
   wake.disabled = busy;
   shutdown.disabled = busy || !online;
+  sleep.disabled = busy || !online;
 }
 async function refresh() {
   const currentRequest = ++requestNumber;
@@ -38,8 +41,12 @@ async function refresh() {
   try {
     const response = await fetch('/api/status');
     if (response.ok) {
-      detected = (await response.json()).state === 'online';
-      label = detected ? '온라인' : '연결 없음 · 절전 또는 종료 가능';
+      const observation = await response.json();
+      detected = observation.state === 'online';
+      const action = observation.pending || observation.last_request;
+      const name = action === 'sleep' ? '절전' : '종료';
+      label = detected ? '온라인' : '연결 없음 · 상태 미확인';
+      if (action) label += ' · 최근 ' + name + ' 요청';
     }
   } catch {}
   if (currentRequest !== requestNumber) return;
@@ -59,7 +66,7 @@ async function send(action) {
     if (!response.ok) throw new Error();
     feedback.textContent = action === 'wake'
       ? '깨우기 신호를 보냈습니다. 연결 상태를 확인하는 중입니다.'
-      : 'Windows가 종료 요청을 받았습니다.';
+      : 'Windows에 ' + (action === 'sleep' ? '절전' : '종료') + ' 요청을 보냈습니다.';
   } catch {
     feedback.textContent = '명령 결과를 확인할 수 없습니다. 상태를 확인해 주세요.';
   } finally {
@@ -68,6 +75,7 @@ async function send(action) {
   }
 }
 wake.onclick = () => send('wake');
+sleep.onclick = () => send('sleep');
 shutdown.onclick = () => {
   if (confirm('열린 작업을 저장했나요? PC를 종료합니다.')) send('shutdown');
 };
