@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#091321"><link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon.svg"><title>Pulse</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#091321;color:#edf5ff;font-family:system-ui,sans-serif}
+main{max-width:460px;margin:auto;padding:28px 22px}
+header{display:flex;align-items:center;gap:9px;font-size:22px;font-weight:750}
+section{margin-top:28px;padding:24px;border:1px solid #283b52;border-radius:28px;background:linear-gradient(145deg,#172a43,#101e33);text-align:center}
+h1{font-size:24px;margin:0}#status{color:#a7bcd4;min-height:1.5em}
+button{font:inherit;cursor:pointer;border-radius:14px;padding:14px;border:1px solid #405570;background:#192b42;color:inherit;width:100%}
+button:disabled{opacity:.5}button:focus-visible{outline:3px solid white}
+#wake{display:grid;place-items:center;background:#66f4c2;color:#09281e;margin:24px 0 12px;font-weight:750}
+#shutdown{color:#ffc6c1}#feedback{min-height:3em;color:#bbd0e5;font-size:14px}
+</style></head><body><main>
+<header><img src="/icon.svg" width="35" height="35" alt="">Pulse</header>
+<section><h1>내 데스크톱</h1><p id="status" role="status">연결 확인 중</p>
+<button id="wake">전원 켜기 · 절전 해제</button>
+<button id="shutdown" disabled>PC 종료</button>
+<p id="feedback" role="status"></p><button id="refresh">상태 새로고침</button>
+</section></main><script>
+const statusLine = document.getElementById('status');
+const feedback = document.getElementById('feedback');
+const wake = document.getElementById('wake');
+const shutdown = document.getElementById('shutdown');
+let busy = false;
+let online = false;
+let requestNumber = 0;
+function buttons() {
+  wake.disabled = busy;
+  shutdown.disabled = busy || !online;
+}
+async function refresh() {
+  const currentRequest = ++requestNumber;
+  let label = '중계 장치 연결 실패';
+  let detected = false;
+  try {
+    const response = await fetch('/api/status');
+    if (response.ok) {
+      detected = (await response.json()).state === 'online';
+      label = detected ? '온라인' : '연결 없음 · 절전 또는 종료 가능';
+    }
+  } catch {}
+  if (currentRequest !== requestNumber) return;
+  online = detected;
+  statusLine.textContent = label;
+  buttons();
+}
+async function send(action) {
+  if (busy) return;
+  busy = true;
+  buttons();
+  feedback.textContent = '명령 전송 중…';
+  try {
+    const response = await fetch('/api/' + action, {
+      method: 'POST', headers: {'X-Pulse-Action': '1'}
+    });
+    if (!response.ok) throw new Error();
+    feedback.textContent = action === 'wake'
+      ? '깨우기 신호를 보냈습니다. 연결 상태를 확인하는 중입니다.'
+      : 'Windows가 종료 요청을 받았습니다.';
+  } catch {
+    feedback.textContent = '명령 결과를 확인할 수 없습니다. 상태를 확인해 주세요.';
+  } finally {
+    busy = false;
+    await refresh();
+  }
+}
+wake.onclick = () => send('wake');
+shutdown.onclick = () => {
+  if (confirm('열린 작업을 저장했나요? PC를 종료합니다.')) send('shutdown');
+};
+document.getElementById('refresh').onclick = refresh;
+refresh();
+setInterval(refresh, 5000);
+</script></body></html>
