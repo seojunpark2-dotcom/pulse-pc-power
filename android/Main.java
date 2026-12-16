@@ -50,6 +50,12 @@ public class Main extends Activity {
     public void onCreate(Bundle bundle) {
         super.onCreate(bundle);
         prefs = getSharedPreferences("pulse", 0);
+        if (!getIntent().getBooleanExtra("classic", false)
+            && !getSharedPreferences("direct",0).getBoolean("classic",false)) {
+            startActivity(new Intent(this, Direct.class));
+            finish();
+            return;
+        }
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(0xff091422);
         panel = new LinearLayout(this);
@@ -58,6 +64,11 @@ public class Main extends Activity {
         scroll.addView(panel);
         setContentView(scroll);
         label("◉  Pulse", 23, 0xff65f5c7).setTypeface(Typeface.DEFAULT_BOLD);
+        button("PC 프로그램 없이 연결", 0xff182534, 0xffb2c7de, () -> {
+            getSharedPreferences("direct",0).edit().remove("classic").apply();
+            startActivity(new Intent(this, Direct.class).putExtra("choose",true));
+            finish();
+        });
         if (!prefs.contains("key")) {
             setup();
             return;
