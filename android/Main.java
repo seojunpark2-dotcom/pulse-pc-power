@@ -7,18 +7,23 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.*;
 import android.view.*;
 import android.widget.*;
-import java.net.*;
 import java.util.concurrent.*;
 
 public class Main extends Activity {
     private SharedPreferences prefs;
-    private TextView status, feedback;
-    private Button sleep, shutdown, wake;
+    private static final int SCAN_PHONE = 21;
+    private static final ExecutorService pairingIo = Executors.newSingleThreadExecutor();
+    private TextView status, feedback, relayStatus;
+    private Button sleep, power;
+    private String pcState = "unknown";
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private LinearLayout panel;
     private boolean pending;
     private boolean refreshing;
+    private final SharedPreferences.OnSharedPreferenceChangeListener pairListener = (store, name) -> {
+        if ("key".equals(name) && store.contains("key") && status == null && !isDestroyed()) recreate();
+    };
     private int dp(int x) { return Math.round(x * getResources().getDisplayMetrics().density); }
 
     private TextView label(String text, int size, int color) {
@@ -50,12 +55,6 @@ public class Main extends Activity {
     public void onCreate(Bundle bundle) {
         super.onCreate(bundle);
         prefs = getSharedPreferences("pulse", 0);
-        if (!getIntent().getBooleanExtra("classic", false)
-            && !getSharedPreferences("direct",0).getBoolean("classic",false)) {
-            startActivity(new Intent(this, Direct.class));
-            finish();
-            return;
-        }
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(0xff091422);
         panel = new LinearLayout(this);
@@ -63,25 +62,42 @@ public class Main extends Activity {
         panel.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(panel);
         setContentView(scroll);
-        label("◉  Pulse", 23, 0xff65f5c7).setTypeface(Typeface.DEFAULT_BOLD);
-        button("PC 프로그램 없이 연결", 0xff182534, 0xffb2c7de, () -> {
-            getSharedPreferences("direct",0).edit().remove("classic").apply();
-            startActivity(new Intent(this, Direct.class).putExtra("choose",true));
-            finish();
-        });
         if (!prefs.contains("key")) {
             setup();
+            prefs.registerOnSharedPreferenceChangeListener(pairListener);
+            if (prefs.contains("key")) handler.post(() -> pairListener.onSharedPreferenceChanged(prefs, "key"));
             return;
         }
-        label("내 데스크톱", 33, Color.WHITE).setTypeface(Typeface.DEFAULT_BOLD);
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView name = new TextView(this);
+        name.setText("내 PC");
+        name.setTextColor(Color.WHITE);
+        name.setTextSize(30);
+        name.setTypeface(Typeface.DEFAULT_BOLD);
+        header.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+        Button unlink = new Button(this);
+        unlink.setText("PC 연결 해제");
+        unlink.setTextColor(0xffb2c7de);
+        unlink.setBackground(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        unlink.setOnClickListener(v -> disconnect());
+        header.addView(unlink);
+        panel.addView(header);
         status = label("연결 확인 중", 20, 0xffafe1f8);
-        wake = button("전원 켜기  ·  절전 해제", 0xff65f5c7, 0xff082522, () -> command("wake"));
-        sleep = button("절전 모드", 0xff1b314a, Color.WHITE, () -> command("sleep"));
-        shutdown = button("PC 종료", 0xff302638, 0xffffb7b7, () ->
-            new AlertDialog.Builder(this).setTitle("PC를 종료할까요?")
-            .setMessage("작업을 저장한 뒤 종료하세요.").setNegativeButton("취소", null)
-            .setPositiveButton("종료", (d,i) -> command("shutdown")).show());
-        shutdown.setEnabled(false);
+        status.setGravity(Gravity.CENTER);
+        power = button("⏻", 0xff65f5c7, 0xff082522, this::powerAction);
+        power.setTextSize(62);
+        power.setEnabled(false);
+        LinearLayout.LayoutParams powerLayout = new LinearLayout.LayoutParams(dp(152), dp(152));
+        powerLayout.gravity = Gravity.CENTER_HORIZONTAL;
+        powerLayout.topMargin = dp(14);
+        powerLayout.bottomMargin = dp(8);
+        power.setLayoutParams(powerLayout);
+        ((GradientDrawable)power.getBackground()).setShape(GradientDrawable.OVAL);
+        powerHint = label("연결 확인 중", 16, 0xffc4d7ec);
+        powerHint.setGravity(Gravity.CENTER);
+        sleep = button("절전 모드 진입", 0xff1b314a, Color.WHITE, () -> command("sleep"));
+        relayStatus = label("집 중계기 확인 중", 15, 0xffb2c7de);
         sleep.setEnabled(false);
         feedback = label("", 15, 0xffb2c7de);
         boolean relay = prefs.getBoolean("homeRelay", false);
@@ -93,68 +109,88 @@ public class Main extends Activity {
                 recreate();
             } else {
                 new AlertDialog.Builder(this).setTitle("집에 둘 기기인가요?")
-                    .setMessage("PC와 같은 Wi-Fi에 연결해 집에 두면 다른 휴대폰에서 PC를 깨울 수 있어요. 기기를 재시작하면 Pulse를 다시 열어 주세요.")
+                    .setMessage("PC와 같은 집 Wi-Fi에 연결해 두면 다른 휴대폰에서 PC를 깨울 수 있어요.")
                     .setNegativeButton("취소", null).setPositiveButton("사용", (d,i) -> {
                         prefs.edit().putBoolean("homeRelay", true).apply();
                         recreate();
                     }).show();
             }
         });
-        button("다른 PC 연결", 0xff182534, 0xffb2c7de, () ->
-            new AlertDialog.Builder(this).setTitle("이 기기에서 연결을 해제할까요?")
-            .setMessage("다시 연결하려면 PC의 연결 코드가 필요해요.")
+    }
+
+    private TextView powerHint;
+
+    private void powerAction() {
+        if (!"online".equals(pcState)) {
+            command("wake");
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("PC를 종료할까요?")
+            .setMessage("작업을 저장한 뒤 종료하세요.").setNegativeButton("취소", null)
+            .setPositiveButton("종료", (d,i) -> command("shutdown")).show();
+    }
+
+    private void disconnect() {
+        new AlertDialog.Builder(this).setTitle("이 기기에서 연결을 해제할까요?")
+            .setMessage("다시 연결하려면 PC에서 QR을 새로 발급받으세요.")
             .setNegativeButton("취소", null).setPositiveButton("연결 해제", (d,i) -> {
                 stopService(new Intent(this, Relay.class));
                 prefs.edit().clear().commit();
                 recreate();
-            }).show());
+            }).show();
     }
 
     private void setup() {
         label("내 PC 연결", 32, Color.WHITE).setTypeface(Typeface.DEFAULT_BOLD);
-        label("Windows에서 Pulse 설치 파일의 압축을 풀고 Pulse.cmd를 실행하세요. PC에 표시된 16자리 코드를 입력하면 다음부터 바로 연결돼요.", 17, 0xffc4d7ec);
-        EditText input = new EditText(this);
-        input.setHint("XXXX-XXXX-XXXX-XXXX");
-        input.setSingleLine();
-        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
-            | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        panel.addView(input);
-        button("내 PC 연결하기", 0xff65f5c7, 0xff082522, () -> {
-            String code = input.getText().toString().toUpperCase(java.util.Locale.ROOT).replaceAll("[- ]", "");
-            if (!code.matches("[A-HJ-NP-Z2-9]{16}")) {
-                feedback.setText("연결 코드 16자리를 확인하세요.");
-                return;
-            }
-            if (pending) return;
-            pending = true;
-            feedback.setText("PC 확인 중…");
-            io.execute(() -> {
-                try {
-                    String key = Cloud.key(code);
-                    String result = Cloud.call(key, "status", "").getString("result");
-                    runOnUiThread(() -> {
-                        pending = false;
-                        if (isDestroyed()) return;
-                        if (result.equals("unpaired")) {
-                            feedback.setText("코드를 확인하고 PC에서 Pulse를 실행한 뒤 다시 시도하세요.");
-                        } else {
-                            prefs.edit().putString("key", key).apply();
-                            recreate();
-                        }
-                    });
-                } catch (Exception e) {
-                    runOnUiThread(() -> {
-                        pending = false;
-                        feedback.setText("인터넷 연결을 확인하고 다시 시도하세요.");
-                    });
+        label("Windows에서 Pulse.cmd를 실행하고 화면의 QR을 스캔하세요. 기기마다 QR을 새로 발급합니다.", 17, 0xffc4d7ec);
+        button("PC 연결 · QR 스캔", 0xff65f5c7, 0xff082522, () -> scan(SCAN_PHONE));
+        feedback = label("", 15, 0xffb2c7de);
+    }
+
+    private void scan(int role) {
+        if (!pending) startActivityForResult(new Intent(this, Scan.class), role);
+    }
+
+    @Override protected void onActivityResult(int role, int result, Intent data) {
+        super.onActivityResult(role, result, data);
+        if (result != RESULT_OK || data == null || pending || role != SCAN_PHONE) return;
+        byte[] invite;
+        try {
+            invite = Pairing.secret(data.getStringExtra("qr"));
+        } catch (IllegalArgumentException error) {
+            feedback.setText("Windows용 Pulse에서 표시한 QR을 스캔하세요.");
+            return;
+        }
+        pending = true;
+        feedback.setText("QR 연결 확인 중…");
+        pairingIo.execute(() -> {
+            String error = "QR이 만료됐거나 이미 사용됐어요. PC에서 새 QR을 열어 주세요.";
+            try {
+                String key = Pairing.claim(invite);
+                if (key != null) {
+                    paired(key);
+                    return;
                 }
+            } catch (Exception e) {
+                error = "QR 연결에 실패했어요. 인터넷을 확인하고 PC에서 새 QR을 발급하세요.";
+            }
+            String message = error;
+            runOnUiThread(() -> {
+                pending = false;
+                if (!isDestroyed()) feedback.setText(message);
             });
         });
-        feedback = label("이 코드를 가진 사람은 PC를 제어할 수 있어요. 본인 기기에서만 사용하세요.", 15, 0xffb2c7de);
+    }
+
+    private void paired(String key) {
+        synchronized (prefs) {
+            if (prefs.contains("key")) return;
+            prefs.edit().putString("key", key).putBoolean("homeRelay", false).apply();
+        }
     }
 
     private void command(String action) {
-        if (pending || !prefs.contains("key")) return;
+        if (pending || status == null || !prefs.contains("key")) return;
         if (action.equals("status")) {
             if (refreshing) return;
             refreshing = true;
@@ -165,19 +201,21 @@ public class Main extends Activity {
         String key = prefs.getString("key", "");
         io.execute(() -> {
             String result;
+            boolean connectedRelay = false;
             try {
                 if (action.equals("sleep") || action.equals("shutdown")) {
                     result = Cloud.send(key, action);
                 } else {
                     org.json.JSONObject response = Cloud.call(key, "status", "");
                     result = response.getString("result");
+                    connectedRelay = response.optBoolean("relay");
                     if (action.equals("wake")) {
                         if (response.optBoolean("relay")) result = Cloud.send(key, "wake");
                         else {
-                            InetAddress address = Cloud.wifi(this);
-                            if (address == null) result = "noWifi";
+                            Cloud.Wifi wifi = Cloud.wifi(this);
+                            if (wifi == null) result = "noWifi";
                             else {
-                                Cloud.wake(key, response.getString("target"), address);
+                                Cloud.wake(key, response.getString("target"), wifi);
                                 result = "sent";
                             }
                         }
@@ -185,37 +223,61 @@ public class Main extends Activity {
                 }
             } catch (Exception e) { result = "error"; }
             String value = result;
+            boolean relayOnline = connectedRelay;
             runOnUiThread(() -> {
                 if (action.equals("status")) refreshing = false;
                 else pending = false;
                 if (isDestroyed()) return;
                 if (action.equals("status")) {
-                    String[] state = value.split(":");
-                    String when = state.length == 2 ? new java.text.SimpleDateFormat("MM/dd HH:mm", java.util.Locale.KOREA)
-                        .format(new java.util.Date(Long.parseLong(state[1]))) : "";
-                    switch (state[0]) {
-                        case "online": status.setText("●  온라인"); break;
-                        case "sleep": status.setText("절전 진입 신호 · " + when); break;
-                        case "shutdown": status.setText("종료 신호 · " + when); break;
-                        case "unknown": status.setText("PC 상태 미확인"); break;
-                        case "unpaired": status.setText("PC에서 Pulse를 실행하세요"); break;
-                        default: status.setText("서버 연결 실패");
-                    }
-                    boolean online = value.equals("online");
-                    shutdown.setEnabled(online);
-                    sleep.setEnabled(online);
-                    shutdown.setAlpha(online ? 1f : .5f);
-                    sleep.setAlpha(online ? 1f : .5f);
+                    relayStatus.setText(value.equals("error") ? "집 중계기 상태 미확인"
+                        : relayOnline ? "집 중계기 온라인" : "집 중계기 오프라인");
+                    renderPowerState(value);
                 } else {
                     switch (value) {
                         case "sent": feedback.setText("현재 Wi-Fi로 신호를 보냈어요. PC와 같은 네트워크에서 작동해요."); break;
-                        case "queued": feedback.setText("요청을 보냈어요. 전원 상태를 확인하세요."); break;
+                        case "queued": feedback.setText(action.equals("wake")
+                            ? "집 중계기에 깨우기를 요청했어요. PC가 온라인으로 바뀌는지 확인하세요."
+                            : "PC에 요청을 보냈어요. 전원 상태를 확인하세요."); break;
                         case "noWifi": feedback.setText("외부에서 깨우려면 PC와 같은 Wi-Fi에 집 중계기를 연결하세요."); break;
                         default: feedback.setText("요청 실패 · 기기 연결을 확인하세요.");
                     }
                 }
             });
         });
+    }
+
+    private void renderPowerState(String result) {
+        pcState = result.split(":", 2)[0];
+        String label;
+        String action;
+        int color;
+        switch (pcState) {
+            case "online":
+                label = "온라인";
+                action = "PC 종료";
+                color = 0xff65f5c7;
+                break;
+            case "sleep":
+                label = "절전 모드 · 마지막 보고";
+                action = "절전 해제";
+                color = 0xffffd36b;
+                break;
+            case "shutdown":
+                label = "종료 · 마지막 보고";
+                action = "전원 켜기";
+                color = 0xffff8989;
+                break;
+            default:
+                label = "PC 상태 미확인";
+                action = "깨우기 시도";
+                color = 0xffb2c7de;
+        }
+        status.setText("●  " + label);
+        status.setTextColor(color);
+        power.setEnabled(!"unpaired".equals(pcState) && !"error".equals(pcState));
+        power.setContentDescription(action);
+        powerHint.setText(action);
+        sleep.setEnabled("online".equals(pcState));
     }
 
     private final Runnable refresh = new Runnable() {
@@ -226,5 +288,9 @@ public class Main extends Activity {
     };
     protected void onResume() { super.onResume(); handler.post(refresh); }
     protected void onPause() { handler.removeCallbacks(refresh); super.onPause(); }
-    protected void onDestroy() { io.shutdownNow(); super.onDestroy(); }
+    protected void onDestroy() {
+        prefs.unregisterOnSharedPreferenceChangeListener(pairListener);
+        io.shutdownNow();
+        super.onDestroy();
+    }
 }

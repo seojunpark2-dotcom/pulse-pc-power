@@ -7,7 +7,7 @@ import subprocess
 import time
 import urllib.request
 
-URL = "https://jtqnaiegfrahylubqqix.supabase.co/rest/v1/rpc/pulse"
+RPC_ROOT = "https://jtqnaiegfrahylubqqix.supabase.co/rest/v1/rpc/"
 PUBLISHABLE = "sb_publishable_3K9NJuCd4RFEvvMhpsNUkA_64JgA9VX"
 
 
@@ -16,8 +16,12 @@ def sign(key, value):
 
 
 def rpc(key, op, payload="", timeout=5):
-    body = json.dumps(dict(token=sign(key, "pulse-v2"), op=op, payload=payload)).encode()
-    req = urllib.request.Request(URL, data=body, headers={
+    return request("pulse", dict(token=sign(key, "pulse-v2"), op=op, payload=payload), timeout)
+
+
+def request(function, data, timeout=5):
+    body = json.dumps(data).encode()
+    req = urllib.request.Request(RPC_ROOT + function, data=body, headers={
         "apikey": PUBLISHABLE, "Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as response:
         return json.loads(response.read(1024))

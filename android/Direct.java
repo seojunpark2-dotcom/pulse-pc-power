@@ -139,7 +139,7 @@ public class Direct extends Activity {
         button("Home Assistant 연결",false,this::login);
         if (prefs.contains("entity")) button("등록한 전원 스위치",false,this::remote);
         if (prefs.contains("mac")) button("등록한 PC 깨우기",false,this::local);
-        button("이전 방식 · Windows 프로그램",false,() -> {
+        button("Windows 프로그램 · QR 연결",false,() -> {
             prefs.edit().putBoolean("classic",true).apply();
             startActivity(new Intent(this,Main.class).putExtra("classic",true));
             finish();
@@ -196,9 +196,9 @@ public class Direct extends Activity {
         TextView message=label("",15,TEXT);
         String mac=prefs.getString("mac","");
         button("전원 켜기  ·  절전 해제",true,() -> work(message,() -> {
-            InetAddress address=Cloud.wifi(this);
-            if (address==null) throw new java.io.IOException();
-            LocalPC.wake(mac,address);
+            Cloud.Wifi wifi=Cloud.wifi(this);
+            if (wifi==null) throw new java.io.IOException();
+            LocalPC.wake(mac,wifi.broadcast,wifi.network::bindSocket);
             return "깨우기 신호를 전송했습니다. 실제 부팅 여부는 PC에서 확인하세요.";
         },message::setText,"Wi-Fi 연결 및 랜카드 주소를 확인하세요."));
         button("외부 제어 및 종료 연결",false,prefs.contains("entity") ? this::remote : this::login);

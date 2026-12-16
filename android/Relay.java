@@ -2,10 +2,7 @@ package kr.pulse.power;
 
 import android.app.*;
 import android.content.*;
-import android.net.*;
 import android.os.*;
-import java.net.*;
-import java.util.*;
 import java.util.concurrent.*;
 
 public class Relay extends Service {
@@ -29,8 +26,8 @@ public class Relay extends Service {
         String key = prefs.getString("key", "");
         if (key.isEmpty() || !prefs.getBoolean("homeRelay", false)) return;
         try {
-            InetAddress address = Cloud.wifi(this);
-            if (address == null) return;
+            Cloud.Wifi wifi = Cloud.wifi(this);
+            if (wifi == null) return;
             org.json.JSONObject response = Cloud.call(key, "relay", "");
             String[] parts = response.getString("result").split(":");
             if (parts.length != 4 || !parts[0].equals("wake")) return;
@@ -38,7 +35,7 @@ public class Relay extends Service {
             String expected = Wire.sign(key, "wake:" + parts[1] + ":" + parts[2]);
             if (!expected.equals(parts[3]) || parts[2].equals(prefs.getString("lastWake", ""))) return;
             if (worker.isShutdown()) return;
-            Cloud.wake(key, response.getString("target"), address);
+            Cloud.wake(key, response.getString("target"), wifi);
             prefs.edit().putString("lastWake", parts[2]).apply();
         } catch (Exception e) {
             android.util.Log.w("PulseRelay", "Relay unavailable: " + e.getClass().getSimpleName());

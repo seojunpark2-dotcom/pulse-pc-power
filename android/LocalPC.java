@@ -40,8 +40,13 @@ final class LocalPC {
     }
 
     static void wake(String mac, InetAddress address) throws Exception {
+        wake(mac, address, socket -> {});
+    }
+
+    static void wake(String mac, InetAddress address, NetworkBinding binding) throws Exception {
         byte[] bytes = packet(mac);
         try (DatagramSocket socket = new DatagramSocket()) {
+            binding.bind(socket);
             socket.setBroadcast(true);
             for (int i=0; i<3; i++) socket.send(new DatagramPacket(bytes, bytes.length, address, 9));
         }

@@ -1,4 +1,21 @@
-# Pulse 2.1.0
+# Pulse 2.4.0
+
+Windows의 **Pulse PC 전원 → WOL 설정 및 테스트**에서 현재 유선 랜카드의 매직 패킷 및 Windows 깨우기 허용 상태를 확인할 수 있습니다. 변경 가능한 항목이 있으면 **Windows 설정 자동 적용**을 눌러 관리자 권한을 승인하세요. **절전 해제**와 **완전 종료 후 켜기** 테스트는 별도로 진행하며, 실제로 깨어났는지 사용자가 결과를 기록합니다. Windows 설정이 정상이고 같은 집 네트워크에서 깨우기에 실패할 때 해당 PC의 BIOS/UEFI와 전원 상태 지원 여부를 확인하세요.
+
+시작 메뉴의 **Pulse PC 전원**에는 온라인 상태, 서버 보고 시각, 휴대폰에서 받은 요청과 Windows 전원 알림이 표시됩니다. 창을 닫아도 Windows용 Pulse는 백그라운드에서 실행됩니다. 업데이트 직후 이전 프로그램이 실행 중이면 Windows에 다시 로그인하여 교체할 수 있습니다.
+
+## QR로 PC와 집 중계기 연결
+
+1. Windows에서 `Pulse-Windows-2.4.0.zip`의 압축을 풀고 `Pulse.cmd`를 실행하세요. Pulse가 인터넷에 연결되면 3분 동안 한 번 사용할 수 있는 QR이 표시됩니다.
+2. Android Pulse에서 **PC 연결 · QR 스캔**을 누르세요. 연결되면 Windows QR 화면에서 **휴대폰 연결을 마쳤어요 · 다음**을 선택해 WOL 프롬프트를 복사할 수 있습니다. 다음으로 넘어가면 PC 상태 창이 열립니다.
+3. 외부에서 깨우려면 집에 둘 공기계도 새 QR로 같은 PC에 연결한 뒤 **이 기기를 집 중계기로 사용**을 누르세요. 조작용 휴대폰에 **집 중계기 온라인**이 표시되면 모바일 데이터로 전환해 테스트하세요.
+4. **정상 종료**, **절전 해제**, **완전 종료 후 켜기**를 각각 확인하세요. 중계기에 요청이 전달되어도 전원 상태는 PC가 다시 온라인으로 보고할 때 확인할 수 있습니다. 완전 종료 후 켜기는 펌웨어와 유선 랜카드의 지원에 따라 달라집니다.
+
+QR 등록을 제공하려면 기존 Pulse Supabase 데이터베이스에 `cloud_pairing.sql`을 적용합니다. 자체 서버를 처음 구성할 때는 `cloud.sql`을 먼저 적용합니다.
+
+중계기는 재부팅 후 처음 잠금을 해제하면 시작을 시도합니다. 단말의 배터리 정책 때문에 중계기가 오프라인이면 공기계에서 Pulse를 열어 주세요. Windows 프로그램은 사용자 로그인 때 시작합니다.
+
+## 참고 · Android 2.1 시절의 집 Wi-Fi와 Home Assistant
 
 Android 2.1.0은 PC 프로그램 없이 쓸 수 있는 두 연결 방식을 추가했습니다. 기존 2.0 연결은 ‘이전 방식’에서 사용할 수 있습니다.
 
@@ -7,7 +24,7 @@ Android 2.1.0은 PC 프로그램 없이 쓸 수 있는 두 연결 방식을 추�
 
 Android 16 에뮬레이터에서 설치·검색 화면·주소 검증·저장 후 재실행·전송 화면을 확인했습니다. tests/DirectCheck.java는 모의 HTTPS 응답을 사용하고 tests/PacketCheck.java는 데스크톱 루프백 UDP 수신을 검사합니다. 실제 외부망 전원 제어와 기기별 검색 호환성은 검증이 필요합니다.
 
-## 이전 연결 방식 2.0
+## 참고 · Android 2.0 시절의 연결 방식
 
 Windows PC를 안드로이드에서 제어합니다. 2.0은 인터넷을 통해 서울 리전의 Pulse 서버와 통신합니다. Tailscale, ADB, 공유기 포트 개방은 필요 없습니다.
 
@@ -30,7 +47,7 @@ Windows PC를 안드로이드에서 제어합니다. 2.0은 인터넷을 통해 
 
 ## 빌드
 
-Android Studio JBR, SDK 35, Build Tools 36.0.0 환경에서 pwsh -File android/build.ps1 을 실행합니다. Windows 패키지는 CPython 3.14 x64에서 python package_windows.py Pulse-Windows-2.0.0.zip 으로 만듭니다. 서버 스키마는 cloud.sql에 있습니다. 자체 서버를 사용하려면 cloud.py와 android/Cloud.java의 프로젝트 주소와 게시 가능한 키를 함께 교체합니다.
+Android Studio JBR, SDK 35, Build Tools 36.0.0 환경에서 `pwsh -File android/build.ps1`을 실행합니다. Windows 패키지는 CPython 3.14 x64에서 `python package_windows.py Pulse-Windows-2.4.0.zip`으로 만듭니다. 자체 서버를 사용하려면 `cloud.py`와 `android/Cloud.java`의 프로젝트 주소와 게시 가능한 키를 함께 교체합니다.
 
 ## 기존 웹 앱 구성
 
