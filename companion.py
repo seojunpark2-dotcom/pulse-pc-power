@@ -1,12 +1,8 @@
 """Windows companion for the Pulse Android relay."""
-import base64
 import ctypes as ct
 from ctypes import wintypes as wt
-import hmac
 import os
 from pathlib import Path
-import secrets
-import socket
 import subprocess
 import threading
 import time
@@ -15,31 +11,13 @@ ROOT = Path(os.environ.get("LOCALAPPDATA", ".")) / "PulsePower"
 
 
 def credentials():
-    host = (ROOT / "relay").read_text().strip()
     script = """[Net.NetworkCredential]::new('',(Get-Content "$env:LOCALAPPDATA/PulsePower/secret" | ConvertTo-SecureString)).Password"""
     key = subprocess.check_output(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
                                   env={k:v for k,v in os.environ.items() if k.upper() != "PSMODULEPATH"},
                                   creationflags=subprocess.CREATE_NO_WINDOW).strip()
     if len(key) != 64:
         raise ValueError("Pair Pulse first")
-    return host, key
-
-
-def exchange(host, key, action):
-    def sign(text):
-        return base64.b64encode(hmac.digest(key, text.encode("ascii"), "sha256")).decode()
-
-    with socket.create_connection((host, 38761), timeout=0.6) as sock, sock.makefile("rb") as reader:
-        challenge = reader.readline(64).decode("ascii").strip()
-        if len(challenge) != 36:
-            raise ValueError("Invalid challenge")
-        nonce = challenge + ":" + secrets.token_hex(16)
-        message = nonce + " " + action
-        sock.sendall(f"{message} {sign(message)}\n".encode("ascii"))
-        value, signature = reader.readline(160).decode("ascii").strip().split()
-        if not hmac.compare_digest(signature, sign(f"reply {nonce} {value}")):
-            raise ValueError("Invalid signature")
-        return value
+    return key
 
 
 def run():
@@ -49,19 +27,19 @@ def run():
     mutex = kernel.CreateMutexW(None, False, "Local\\PulseCompanion")
     if not mutex or ct.get_last_error() == 183:
         return
-    host, key = credentials()
-    lock = threading.Lock()
+    from cloud import Cloud
+    key = credentials()
+    cloud = Cloud(key, ROOT)
     paused = threading.Event()
     power = ct.WinDLL("powrprof")
 
     def notify(event):
-        with lock:
-            if event == "online" and paused.is_set():
-                return
-            try:
-                return exchange(host, key, "pc." + event)
-            except (OSError, ValueError):
-                return None
+        if event == "online" and paused.is_set():
+            return
+        try:
+            return cloud.notify(event)
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+            return None
 
     def poll():
         while True:
@@ -72,7 +50,7 @@ def run():
                 elif command == "shutdown":
                     subprocess.run([str(Path(os.environ["SystemRoot"]) / "System32/shutdown.exe"),
                                     "/s", "/t", "0"], check=False)
-            time.sleep(3)
+            time.sleep(7)
 
     callback = ct.WINFUNCTYPE(ct.c_ssize_t, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
     user.DefWindowProcW.argtypes = callback._argtypes_

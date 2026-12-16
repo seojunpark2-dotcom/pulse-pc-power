@@ -18,6 +18,7 @@ public class Main extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private LinearLayout panel;
     private boolean pending;
+    private boolean refreshing;
     private int dp(int x) { return Math.round(x * getResources().getDisplayMetrics().density); }
 
     private TextView label(String text, int size, int color) {
@@ -57,6 +58,10 @@ public class Main extends Activity {
         scroll.addView(panel);
         setContentView(scroll);
         label("◉  Pulse", 23, 0xff65f5c7).setTypeface(Typeface.DEFAULT_BOLD);
+        if (!prefs.contains("key")) {
+            setup();
+            return;
+        }
         label("내 데스크톱", 33, Color.WHITE).setTypeface(Typeface.DEFAULT_BOLD);
         status = label("연결 확인 중", 20, 0xffafe1f8);
         wake = button("전원 켜기  ·  절전 해제", 0xff65f5c7, 0xff082522, () -> command("wake"));
@@ -65,61 +70,113 @@ public class Main extends Activity {
             new AlertDialog.Builder(this).setTitle("PC를 종료할까요?")
             .setMessage("작업을 저장한 뒤 종료하세요.").setNegativeButton("취소", null)
             .setPositiveButton("종료", (d,i) -> command("shutdown")).show());
+        shutdown.setEnabled(false);
+        sleep.setEnabled(false);
         feedback = label("", 15, 0xffb2c7de);
-        if (!prefs.contains("key")) {
-            status.setText("PC에서 연결 설정 필요");
-            sleep.setEnabled(false);
-            shutdown.setEnabled(false);
-            wake.setEnabled(false);
-        } else startRelay();
-        if (prefs.getBoolean("relay", false)) {
-            button("중계 중지", 0xff182534, 0xffb2c7de, () -> {
+        boolean relay = prefs.getBoolean("homeRelay", false);
+        if (relay) startForegroundService(new Intent(this, Relay.class));
+        button(relay ? "집 중계기 끄기" : "이 기기를 집 중계기로 사용", 0xff182534, 0xffb2c7de, () -> {
+            if (relay) {
                 stopService(new Intent(this, Relay.class));
-                finish();
-            });
-        }
+                prefs.edit().putBoolean("homeRelay", false).apply();
+                recreate();
+            } else {
+                new AlertDialog.Builder(this).setTitle("집에 둘 기기인가요?")
+                    .setMessage("PC와 같은 Wi-Fi에 연결해 집에 두면 다른 휴대폰에서 PC를 깨울 수 있어요. 기기를 재시작하면 Pulse를 다시 열어 주세요.")
+                    .setNegativeButton("취소", null).setPositiveButton("사용", (d,i) -> {
+                        prefs.edit().putBoolean("homeRelay", true).apply();
+                        recreate();
+                    }).show();
+            }
+        });
+        button("다른 PC 연결", 0xff182534, 0xffb2c7de, () ->
+            new AlertDialog.Builder(this).setTitle("이 기기에서 연결을 해제할까요?")
+            .setMessage("다시 연결하려면 PC의 연결 코드가 필요해요.")
+            .setNegativeButton("취소", null).setPositiveButton("연결 해제", (d,i) -> {
+                stopService(new Intent(this, Relay.class));
+                prefs.edit().clear().commit();
+                recreate();
+            }).show());
     }
 
-    private void startRelay() {
-        if (prefs.getBoolean("relay", false)) startForegroundService(new Intent(this, Relay.class));
-    }
-
-    protected void pair(String nonce) {
-        try (Socket s = new Socket("127.0.0.1", 38762)) {
-            s.setSoTimeout(3000);
-            Wire.send(s, nonce);
-            String[] data = Wire.read(s).split(" ");
-            if (data.length != 5 || !data[1].matches("[0-9a-f]{64}")) throw new Exception();
-            if (!data[0].matches("100[.][0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3}")
-                || !data[4].matches("relay|client")
-                || !data[2].matches("([0-9]{1,3}[.]){3}")
-                || java.util.Base64.getDecoder().decode(data[3]).length != 102) throw new Exception();
-            int second = Integer.parseInt(data[0].split("[.]")[1]);
-            if (second < 64 || second > 127) throw new Exception();
-            prefs.edit().putString("host", data[0]).putString("key", data[1])
-                .putString("prefix", data[2]).putString("packet", data[3])
-                .putBoolean("relay", data[4].equals("relay")).commit();
-            Wire.send(s, "ok");
-            runOnUiThread(() -> {
-                stopService(new Intent(this, Relay.class));
-                startActivity(new Intent(this, Main.class).setFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NEW_TASK));
+    private void setup() {
+        label("내 PC 연결", 32, Color.WHITE).setTypeface(Typeface.DEFAULT_BOLD);
+        label("Windows에서 Pulse 설치 파일의 압축을 풀고 Pulse.cmd를 실행하세요. PC에 표시된 16자리 코드를 입력하면 다음부터 바로 연결돼요.", 17, 0xffc4d7ec);
+        EditText input = new EditText(this);
+        input.setHint("XXXX-XXXX-XXXX-XXXX");
+        input.setSingleLine();
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+            | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        panel.addView(input);
+        button("내 PC 연결하기", 0xff65f5c7, 0xff082522, () -> {
+            String code = input.getText().toString().toUpperCase(java.util.Locale.ROOT).replaceAll("[- ]", "");
+            if (!code.matches("[A-HJ-NP-Z2-9]{16}")) {
+                feedback.setText("연결 코드 16자리를 확인하세요.");
+                return;
+            }
+            if (pending) return;
+            pending = true;
+            feedback.setText("PC 확인 중…");
+            io.execute(() -> {
+                try {
+                    String key = Cloud.key(code);
+                    String result = Cloud.call(key, "status", "").getString("result");
+                    runOnUiThread(() -> {
+                        pending = false;
+                        if (isDestroyed()) return;
+                        if (result.equals("unpaired")) {
+                            feedback.setText("코드를 확인하고 PC에서 Pulse를 실행한 뒤 다시 시도하세요.");
+                        } else {
+                            prefs.edit().putString("key", key).apply();
+                            recreate();
+                        }
+                    });
+                } catch (Exception e) {
+                    runOnUiThread(() -> {
+                        pending = false;
+                        feedback.setText("인터넷 연결을 확인하고 다시 시도하세요.");
+                    });
+                }
             });
-        } catch (Exception e) {
-            runOnUiThread(() -> feedback.setText("PC 연결 설정 실패"));
-        }
+        });
+        feedback = label("이 코드를 가진 사람은 PC를 제어할 수 있어요. 본인 기기에서만 사용하세요.", 15, 0xffb2c7de);
     }
 
     private void command(String action) {
         if (pending || !prefs.contains("key")) return;
-        pending = true;
+        if (action.equals("status")) {
+            if (refreshing) return;
+            refreshing = true;
+        } else {
+            pending = true;
+            feedback.setText("요청 전송 중…");
+        }
+        String key = prefs.getString("key", "");
         io.execute(() -> {
             String result;
             try {
-                result = Wire.request(prefs.getString("host", ""), prefs.getString("key", ""), action);
+                if (action.equals("sleep") || action.equals("shutdown")) {
+                    result = Cloud.send(key, action);
+                } else {
+                    org.json.JSONObject response = Cloud.call(key, "status", "");
+                    result = response.getString("result");
+                    if (action.equals("wake")) {
+                        if (response.optBoolean("relay")) result = Cloud.send(key, "wake");
+                        else {
+                            InetAddress address = Cloud.wifi(this);
+                            if (address == null) result = "noWifi";
+                            else {
+                                Cloud.wake(key, response.getString("target"), address);
+                                result = "sent";
+                            }
+                        }
+                    }
+                }
             } catch (Exception e) { result = "error"; }
             String value = result;
             runOnUiThread(() -> {
-                pending = false;
+                if (action.equals("status")) refreshing = false;
+                else pending = false;
                 if (isDestroyed()) return;
                 if (action.equals("status")) {
                     String[] state = value.split(":");
@@ -130,13 +187,21 @@ public class Main extends Activity {
                         case "sleep": status.setText("절전 진입 신호 · " + when); break;
                         case "shutdown": status.setText("종료 신호 · " + when); break;
                         case "unknown": status.setText("PC 상태 미확인"); break;
-                        default: status.setText("중계기 연결 실패");
+                        case "unpaired": status.setText("PC에서 Pulse를 실행하세요"); break;
+                        default: status.setText("서버 연결 실패");
                     }
-                    shutdown.setEnabled(value.equals("online"));
-                    sleep.setEnabled(value.equals("online"));
+                    boolean online = value.equals("online");
+                    shutdown.setEnabled(online);
+                    sleep.setEnabled(online);
+                    shutdown.setAlpha(online ? 1f : .5f);
+                    sleep.setAlpha(online ? 1f : .5f);
                 } else {
-                    feedback.setText(value.equals("sent") ? "깨우기 신호 전송 완료" :
-                        value.equals("queued") ? "PC 수신 대기 중" : "요청 실패 · 연결 상태를 확인하세요");
+                    switch (value) {
+                        case "sent": feedback.setText("현재 Wi-Fi로 신호를 보냈어요. PC와 같은 네트워크에서 작동해요."); break;
+                        case "queued": feedback.setText("요청을 보냈어요. 전원 상태를 확인하세요."); break;
+                        case "noWifi": feedback.setText("외부에서 깨우려면 PC와 같은 Wi-Fi에 집 중계기를 연결하세요."); break;
+                        default: feedback.setText("요청 실패 · 기기 연결을 확인하세요.");
+                    }
                 }
             });
         });
@@ -145,7 +210,7 @@ public class Main extends Activity {
     private final Runnable refresh = new Runnable() {
         public void run() {
             command("status");
-            handler.postDelayed(this, 4000);
+            handler.postDelayed(this, 6000);
         }
     };
     protected void onResume() { super.onResume(); handler.post(refresh); }
