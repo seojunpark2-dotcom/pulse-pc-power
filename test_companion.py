@@ -7,7 +7,7 @@ from unittest.mock import patch
 import cloud
 from companion import PCStatus
 from pairing import invitation
-from setup_windows import pairing_step
+from setup_windows import open_pulse, pairing_step
 
 
 class WindowsStatus(unittest.TestCase):
@@ -40,14 +40,42 @@ class WindowsStatus(unittest.TestCase):
 
 class Pairing(unittest.TestCase):
     @patch("setup_windows.show_qr", side_effect=["refresh", "next"])
-    def test_expired_qr_is_reissued_before_next(self, show_qr):
+    @patch("setup_windows.confirmed", return_value=False)
+    def test_expired_qr_is_reissued_before_next(self, confirmed, show_qr):
         self.assertEqual(pairing_step(b"key"), "next")
         self.assertEqual(show_qr.call_count, 2)
 
     @patch("setup_windows.show_qr", return_value="")
-    def test_closing_qr_does_not_continue_setup(self, show_qr):
+    @patch("setup_windows.confirmed", return_value=False)
+    def test_closing_qr_does_not_continue_setup(self, confirmed, show_qr):
         self.assertEqual(pairing_step(b"key"), "")
         show_qr.assert_called_once_with(b"key")
+
+    @patch("setup_windows.show_qr", side_effect=["refresh", ""])
+    @patch("setup_windows.confirmed", return_value=True)
+    def test_reconnect_shows_qr_even_for_previously_confirmed_pc(self, confirmed, show_qr):
+        self.assertEqual(pairing_step(b"key", reconnect=True), "")
+        confirmed.assert_not_called()
+        self.assertEqual(show_qr.call_count, 2)
+        show_qr.assert_called_with(b"key", reconnect=True)
+
+    @patch("setup_windows.show_status")
+    @patch("setup_windows.show_wol_prompt")
+    @patch("setup_windows.show_qr", return_value="")
+    @patch("setup_windows.confirmed", return_value=False)
+    def test_opening_unpaired_pc_does_not_show_dashboard(self, confirmed, show_qr, prompt, dashboard):
+        open_pulse(b"key")
+        show_qr.assert_called_once()
+        prompt.assert_not_called()
+        dashboard.assert_not_called()
+
+    @patch("setup_windows.show_status")
+    @patch("setup_windows.show_qr")
+    @patch("setup_windows.confirmed", return_value=True)
+    def test_opening_confirmed_pc_shows_dashboard(self, confirmed, show_qr, dashboard):
+        open_pulse(b"key")
+        show_qr.assert_not_called()
+        dashboard.assert_called_once()
 
     def test_android_pairing_vector(self):
         key = bytes(range(32)).hex().encode()

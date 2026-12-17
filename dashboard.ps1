@@ -6,8 +6,8 @@ $root = Join-Path $env:LOCALAPPDATA 'PulsePower'
 $form = New-Object Windows.Forms.Form
 $form.Text = 'Pulse - PC 전원 상태'
 $form.StartPosition = 'CenterScreen'
-$form.ClientSize = [Drawing.Size]::new(520, 422)
-$form.MinimumSize = [Drawing.Size]::new(536, 461)
+$form.ClientSize = [Drawing.Size]::new(560, 252)
+$form.MinimumSize = [Drawing.Size]::new(576, 291)
 $form.BackColor = [Drawing.Color]::FromArgb(11, 24, 39)
 $form.Font = [Drawing.Font]::new('Malgun Gothic', 10)
 
@@ -16,7 +16,7 @@ function Add-Label($text, $y, $height, $size, $color) {
     $label.Text = $text
     $label.Font = [Drawing.Font]::new('Malgun Gothic', $size)
     $label.ForeColor = $color
-    $label.SetBounds(24, $y, 472, $height)
+    $label.SetBounds(24, $y, 512, $height)
     $label.Anchor = 'Top, Left, Right'
     $form.Controls.Add($label)
     return $label
@@ -26,18 +26,30 @@ $white = [Drawing.Color]::WhiteSmoke
 $mint = [Drawing.Color]::FromArgb(101, 245, 199)
 $muted = [Drawing.Color]::FromArgb(164, 187, 211)
 $heading = Add-Label 'Pulse PC 전원' 22 40 22 $white
+$heading.Width = 350
 $connection = Add-Label '상태 확인 중' 77 34 16 $mint
 $reported = Add-Label '' 115 25 10 $muted
 $request = Add-Label '' 161 28 12 $white
 $event = Add-Label '' 199 28 12 $white
-$details = Add-Label "휴대폰에서 종료와 절전을 요청할 수 있어요.`n전원 켜기와 절전 해제는 PC가 꺼져 있거나 잠들었을 때 Wake-on-LAN으로 처리합니다." 255 76 10 $muted
-$foot = Add-Label '이 창을 닫아도 Pulse는 백그라운드에서 계속 실행됩니다.' 336 28 10 $muted
-$wolButton = New-Object Windows.Forms.Button
-$wolButton.Text = 'WOL 설정 및 테스트'
-$wolButton.SetBounds(24, 371, 200, 34)
-$wolButton.BackColor = $mint
-$wolButton.Add_Click({ Show-PulseWol })
-$form.Controls.Add($wolButton)
+$qrButton = New-Object Windows.Forms.Button
+$qrButton.Text = '앱 연결 QR'
+$qrButton.SetBounds(416, 24, 120, 36)
+$qrButton.Anchor = 'Top, Right'
+$qrButton.FlatStyle = 'Flat'
+$qrButton.BackColor = $mint
+$qrButton.ForeColor = $form.BackColor
+$qrButton.Add_Click({
+    try {
+        $directory = $env:PULSE_SETUP_DIRECTORY
+        $entry = Join-Path $directory 'setup_windows.py'
+        $runtime = Join-Path $directory 'runtime/pythonw.exe'
+        $script:qrProcess = Start-Process -FilePath $runtime -ArgumentList ('"' + $entry + '" --reconnect-qr') -WorkingDirectory $directory -WindowStyle Hidden -PassThru
+        $qrButton.Enabled = $false
+    } catch {
+        [void][Windows.Forms.MessageBox]::Show($form, 'QR 화면을 열지 못했습니다. Pulse를 다시 실행해 주세요.', 'Pulse')
+    }
+})
+$form.Controls.Add($qrButton)
 
 function Format-Time($seconds) {
     if (!$seconds) { return '' }
@@ -65,7 +77,7 @@ function Refresh-Status {
     } else { '○  PC 상태 미확인' }
     $connection.ForeColor = if ($isOnline) { $mint } else { $muted }
     $reported.Text = if ($snapshot.reported_at) {
-        '서버에 마지막으로 상태를 보낸 시각  ' + (Format-Time $snapshot.reported_at)
+        '마지막 서버 보고  ' + (Format-Time $snapshot.reported_at)
     } else { '백그라운드 프로그램의 첫 응답을 기다리는 중입니다.' }
 
     $requestName = switch ($snapshot.request) {
@@ -88,7 +100,14 @@ function Refresh-Status {
 
 $timer = New-Object Windows.Forms.Timer
 $timer.Interval = 2000
-$timer.Add_Tick({ Refresh-Status })
+$timer.Add_Tick({
+    Refresh-Status
+    if ($script:qrProcess -and $script:qrProcess.HasExited) {
+        $script:qrProcess.Dispose()
+        $script:qrProcess = $null
+        $qrButton.Enabled = $true
+    }
+})
 Refresh-Status
 $timer.Start()
 try { [void]$form.ShowDialog() } finally { $timer.Dispose(); $form.Dispose() }

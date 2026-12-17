@@ -27,3 +27,7 @@ def publish(key):
     if request("pulse_pair_create", payload)["result"] != "created":
         raise OSError("PC is not registered with Pulse")
     return qr
+
+
+def confirmed(key):
+    return request("pulse_pair_status", {"mailbox": sign(key, "pulse-v2")}).get("confirmed") is True

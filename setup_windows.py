@@ -1,6 +1,7 @@
 """User-level setup for the Windows zip."""
 import base64
 import ctypes
+import json
 import os
 from pathlib import Path
 import secrets
@@ -10,9 +11,10 @@ import sys
 import time
 
 from companion import ROOT, credentials
-from pairing import publish
+from cloud import PUBLISHABLE, RPC_ROOT, sign
+from pairing import confirmed, publish
 
-PACKAGE = ROOT / "windows-2.4.0"
+PACKAGE = ROOT / "windows-2.4.1"
 
 WOL_PROMPT = """이 Windows PC에서 Pulse의 Wake-on-LAN을 설정해 줘.
 먼저 실제 유선 이더넷 랜카드와 매직 패킷 설정, Windows의 깨우기 허용 상태를 읽어서 결과를 알려줘. 여러 랜카드가 있으면 어떤 장치를 설정할지 확인해 줘.
@@ -38,22 +40,26 @@ def provision(reset=False):
     temporary.replace(ROOT / "secret")
 
 
-def show_qr(key):
+def show_qr(key, reconnect=False):
     import qrcode
 
     qr = qrcode.QRCode(box_size=1, border=4)
     qr.add_data(publish(key))
     matrix = "\n".join("".join("1" if cell else "0" for cell in row) for row in qr.get_matrix())
+    payload = {"matrix": matrix, "reconnect": reconnect}
+    if not reconnect:
+        payload.update(url=RPC_ROOT + "pulse_pair_status", api=PUBLISHABLE, mailbox=sign(key, "pulse-v2"))
     result = powershell("""$ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
-$rows = [Console]::In.ReadToEnd().Split("`n")
+$inputData = [Console]::In.ReadToEnd() | ConvertFrom-Json
+$rows = $inputData.matrix.Split("`n")
 $scale = 8
 $side = [int]($rows.Length * $scale)
 $form = New-Object Windows.Forms.Form
 $form.Text = 'Pulse · PC 연결'
 $form.StartPosition = 'CenterScreen'
-$form.ClientSize = [Drawing.Size]::new($side+32,$side+120)
+$form.ClientSize = [Drawing.Size]::new($side+32,$side+90)
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
 $picture = New-Object Windows.Forms.PictureBox
@@ -71,17 +77,24 @@ for ($y=0; $y -lt $rows.Length; $y++) {
 $graphics.Dispose()
 $form.Controls.Add($picture)
 $label = New-Object Windows.Forms.Label
-$label.Text = '휴대폰 또는 공기계의 Pulse에서 스캔하세요. QR은 3분 안에 한 번만 사용할 수 있습니다.'
+$label.Text = if ($inputData.reconnect) {
+    '휴대폰 Pulse에서 QR을 스캔하세요. 앱에 PC가 표시되면 이 창을 닫으세요.'
+} else { '휴대폰 Pulse에서 QR을 스캔하세요. 연결이 확인되면 자동으로 다음 화면이 열립니다.' }
 $label.SetBounds(16,$side+24,$side,48)
 $form.Controls.Add($label)
-$next = New-Object Windows.Forms.Button
-$next.Text = '휴대폰 연결을 마쳤어요 · 다음'
-$next.SetBounds(16,$side+74,$side,32)
-$next.DialogResult = [Windows.Forms.DialogResult]::OK
-$form.Controls.Add($next)
+$clock = [Diagnostics.Stopwatch]::StartNew()
+$body = @{mailbox=$inputData.mailbox} | ConvertTo-Json -Compress
 $timer = New-Object Windows.Forms.Timer
-$timer.Interval = 175000
-$timer.Add_Tick({ $picture.Visible = $false; $label.Text = 'QR이 만료되었어요. 새 QR을 발급하거나 닫으세요.'; $next.Text = '새 QR 발급'; $next.DialogResult = [Windows.Forms.DialogResult]::Retry; $timer.Stop() })
+$timer.Interval = 2500
+$timer.Add_Tick({
+    if (!$inputData.reconnect) {
+        try {
+            $reply = Invoke-RestMethod -Uri $inputData.url -Method Post -Headers @{apikey=$inputData.api} -ContentType 'application/json' -Body $body -TimeoutSec 3
+            if ($reply.confirmed -eq $true) { $form.DialogResult = 'OK'; return }
+        } catch { $label.Text = '서버 연결을 확인하고 있습니다. QR을 이 화면에서 다시 확인할 수 있어요.' }
+    }
+    if ($clock.Elapsed.TotalSeconds -ge 170) { $form.DialogResult = 'Retry' }
+})
 $timer.Start()
 $answer = $form.ShowDialog()
 if ($answer -eq 'OK') { Write-Output 'next' }
@@ -89,7 +102,7 @@ if ($answer -eq 'Retry') { Write-Output 'refresh' }
 $timer.Dispose()
 $picture.Image.Dispose()
 $form.Dispose()
-""", matrix)
+""", json.dumps(payload))
     return result
 
 
@@ -131,19 +144,21 @@ try { [void]$form.ShowDialog() } finally { $form.Dispose() }
 
 def show_status():
     directory = Path(__file__).parent
-    dashboard = "\n".join((directory / name).read_text(encoding="utf-8") for name in ("wol.ps1", "dashboard.ps1"))
+    dashboard = (directory / "dashboard.ps1").read_text(encoding="utf-8")
+    env = {k:v for k,v in os.environ.items() if k.upper() != "PSMODULEPATH"}
+    env["PULSE_SETUP_DIRECTORY"] = str(PACKAGE)
     subprocess.Popen(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", dashboard],
-                     creationflags=subprocess.CREATE_NO_WINDOW,
-                     env={k:v for k,v in os.environ.items() if k.upper() != "PSMODULEPATH"})
+                     creationflags=subprocess.CREATE_NO_WINDOW, env=env)
 
 
-def pairing_step(key):
+def pairing_step(key, reconnect=False):
     for attempt in range(2):
         try:
-            step = show_qr(key)
-            while step == "refresh":
-                step = show_qr(key)
-            return step
+            while reconnect or not confirmed(key):
+                step = show_qr(key, reconnect=True) if reconnect else show_qr(key)
+                if step != "refresh":
+                    return step
+            return "next"
         except (OSError, subprocess.SubprocessError, ValueError, KeyError):
             if attempt == 0:
                 time.sleep(2)
@@ -151,7 +166,7 @@ def pairing_step(key):
                 return None
 
 
-def install(reset=False, status_only=False):
+def install(reset=False):
     ROOT.mkdir(parents=True, exist_ok=True)
     src = Path(__file__).resolve().parent
     package = PACKAGE
@@ -164,7 +179,7 @@ def install(reset=False, status_only=False):
     provision(reset)
     key = credentials()
     powershell("""$ErrorActionPreference='Stop'
-$root = Join-Path $env:LOCALAPPDATA 'PulsePower/windows-2.4.0'
+$root = Join-Path $env:LOCALAPPDATA 'PulsePower/windows-2.4.1'
 $shell = New-Object -ComObject WScript.Shell
 $shortcut = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Startup')) 'Pulse Power.lnk'))
 $shortcut.TargetPath = Join-Path $root 'runtime/pythonw.exe'
@@ -186,11 +201,19 @@ $status.Save()""")
         notice = "기존 프로그램이 실행 중이거나 시작에 실패했습니다. Windows에서 로그아웃한 뒤 다시 로그인하세요.\n\n"
     except subprocess.TimeoutExpired:
         notice = "PC가 연결될 때까지 잠시 기다려 주세요.\n\n"
-    if status_only:
-        show_status()
-        return notice.strip() if exited else None
     if reset and exited:
         return notice.strip()
+    return open_pulse(key, notice if exited else "")
+
+
+def open_pulse(key, notice=""):
+    try:
+        already_connected = confirmed(key)
+    except (OSError, ValueError):
+        already_connected = False
+    if already_connected:
+        show_status()
+        return notice.strip() or None
     step = pairing_step(key)
     if step is None:
         return notice + "QR을 열지 못했습니다. 인터넷을 확인한 뒤 Pulse.cmd를 다시 실행하세요."
@@ -199,21 +222,41 @@ $status.Save()""")
             show_wol_prompt()
         except (OSError, subprocess.SubprocessError):
             show_status()
-            return notice + "WOL 프롬프트를 열 수 없었습니다. PC 전원 상태 창에서 WOL 설정을 확인할 수 있습니다."
+            return notice + "WOL 프롬프트를 열 수 없었습니다. PC 연결은 완료되었습니다."
         show_status()
-    return notice.strip() if exited else None
+    return notice.strip() or None
+
+
+def reconnect_qr():
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateMutexW.restype = ctypes.c_void_p
+    kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+    mutex = kernel.CreateMutexW(None, False, "Local\\PulseReconnectQR")
+    exists = ctypes.get_last_error() == 183
+    if not mutex:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        if not exists and pairing_step(credentials(), reconnect=True) is None:
+            ctypes.windll.user32.MessageBoxW(None, "새 QR을 발급하지 못했습니다. PC가 온라인인지 확인하세요.", "Pulse", 48)
+    finally:
+        kernel.CloseHandle(mutex)
 
 
 if __name__ == "__main__":
     try:
+        if "--reconnect-qr" in sys.argv:
+            reconnect_qr()
+            sys.exit(0)
         if "--status" in sys.argv:
-            show_status()
+            status_message = open_pulse(credentials())
+            if status_message:
+                ctypes.windll.user32.MessageBoxW(None, status_message, "Pulse", 48)
             sys.exit(0)
         reset = "--reset" in sys.argv
         if reset and ctypes.windll.user32.MessageBoxW(None,
                 "새 코드를 발급할까요? 기존 휴대폰 연결은 Windows에 다시 로그인하면 해제됩니다.", "Pulse", 36) != 6:
             sys.exit(0)
-        message = install(reset, status_only="--install-status" in sys.argv)
+        message = install(reset)
     except Exception:
         ctypes.windll.user32.MessageBoxW(None, "설치에 실패했습니다. 압축을 모두 풀고 다시 실행하세요.", "Pulse", 16)
         sys.exit(1)

@@ -1,4 +1,4 @@
--- Run in a disposable database after cloud.sql and cloud_pairing.sql.
+-- Run in a disposable database after cloud.sql, cloud_pairing.sql and cloud_pairing_confirmation.sql.
 begin;
 set local role anon;
 
@@ -20,11 +20,18 @@ begin
   perform public.pulse(mailbox, 'online', '001122334455');
   perform public.pulse_pair_create(mailbox, first_ticket, box);
   perform public.pulse_pair_create(mailbox, second_ticket, box);
+  if public.pulse_pair_status(mailbox) ->> 'confirmed' is distinct from 'false' then
+    raise exception 'Issuing QR confirmed an unpaired PC';
+  end if;
   if public.pulse_pair_claim(first_ticket) ->> 'sealed_key' is not null then
     raise exception 'A new QR did not invalidate the previous QR';
   end if;
   if public.pulse_pair_claim(second_ticket) ->> 'sealed_key' is distinct from box then
     raise exception 'The new invitation could not be redeemed';
+  end if;
+  if public.pulse_pair_status(mailbox) ->> 'confirmed' is distinct from 'true'
+     or public.pulse_pair_status(unregistered) ->> 'confirmed' is distinct from 'false' then
+    raise exception 'QR redemption status did not match the issuing PC';
   end if;
   if public.pulse_pair_claim(second_ticket) ->> 'sealed_key' is not null then
     raise exception 'An invitation was redeemed twice';
