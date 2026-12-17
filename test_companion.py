@@ -1,11 +1,12 @@
 import unittest
+import ctypes as ct
 import json
 from tempfile import TemporaryDirectory
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 
 import cloud
-from companion import PCStatus
+from companion import PCStatus, request_shutdown
 from pairing import invitation
 from setup_windows import open_pulse, pairing_step
 
@@ -36,6 +37,34 @@ class WindowsStatus(unittest.TestCase):
             self.assertEqual(snapshot["connection"], "connecting")
             self.assertEqual(snapshot["request"], "shutdown")
             self.assertNotIn("reported_at", snapshot)
+
+
+@unittest.skipUnless(hasattr(ct, "WinDLL"), "Requires Windows token APIs")
+class Shutdown(unittest.TestCase):
+    def test_only_machine_locked_retries_with_force(self):
+        win_dll = ct.WinDLL
+        for error, allowed, retries in ((0, True, False), (1271, True, True), (1271, False, False), (5, True, False)):
+            with self.subTest(error=error, allowed=allowed):
+                advapi = win_dll("advapi32", use_last_error=True)
+
+                def submit(machine, message, timeout, force, reboot, reason):
+                    ct.set_last_error(0 if force else error)
+                    return int(force or error == 0)
+
+                shutdown = Mock(side_effect=submit)
+                advapi.InitiateSystemShutdownExW = shutdown
+                with patch.object(ct, "WinDLL", side_effect=lambda name, **kwargs:
+                                  advapi if name == "advapi32" else win_dll(name, **kwargs)):
+                    if error == 0 or retries:
+                        request_shutdown(allow_locked_force=allowed)
+                    else:
+                        with self.assertRaises(OSError) as raised:
+                            request_shutdown(allow_locked_force=allowed)
+                        self.assertEqual(raised.exception.winerror, error)
+                expected = [call(None, "Pulse", 0, False, False, 0x80040000)]
+                if retries:
+                    expected.append(call(None, "Pulse", 0, True, False, 0x80040000))
+                self.assertEqual(shutdown.call_args_list, expected)
 
 
 class Pairing(unittest.TestCase):

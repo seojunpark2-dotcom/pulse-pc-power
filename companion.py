@@ -1,5 +1,6 @@
 """Windows companion for the Pulse Android relay."""
 import ctypes as ct
+from collections import deque
 from ctypes import wintypes as wt
 import json
 import os
@@ -7,8 +8,67 @@ from pathlib import Path
 import subprocess
 import threading
 import time
+import uuid
 
 ROOT = Path(os.environ.get("LOCALAPPDATA", ".")) / "PulsePower"
+REMOTE_SLEEP_QUIET_SECONDS = 30
+
+
+class ShutdownPrivilege(ct.Structure):
+    _fields_ = [
+        ("count", wt.DWORD),
+        ("luid_low", wt.DWORD),
+        ("luid_high", wt.LONG),
+        ("attributes", wt.DWORD),
+    ]
+
+
+def request_shutdown(allow_locked_force=False):
+    """Request a local shutdown, using force on a locked PC only when enabled."""
+    advapi = ct.WinDLL("advapi32", use_last_error=True)
+    kernel = ct.WinDLL("kernel32", use_last_error=True)
+    kernel.GetCurrentProcess.restype = wt.HANDLE
+    kernel.CloseHandle.argtypes = (wt.HANDLE,)
+    advapi.OpenProcessToken.argtypes = (wt.HANDLE, wt.DWORD, ct.POINTER(wt.HANDLE))
+    advapi.LookupPrivilegeValueW.argtypes = (wt.LPCWSTR, wt.LPCWSTR, ct.c_void_p)
+    advapi.AdjustTokenPrivileges.argtypes = (
+        wt.HANDLE, wt.BOOL, ct.POINTER(ShutdownPrivilege), wt.DWORD,
+        ct.POINTER(ShutdownPrivilege), ct.POINTER(wt.DWORD),
+    )
+    advapi.InitiateSystemShutdownExW.argtypes = (
+        wt.LPWSTR, wt.LPWSTR, wt.DWORD, wt.BOOL, wt.BOOL, wt.DWORD,
+    )
+
+    token = wt.HANDLE()
+    token_adjust_privileges_and_query = 0x0020 | 0x0008
+    if not advapi.OpenProcessToken(kernel.GetCurrentProcess(), token_adjust_privileges_and_query, ct.byref(token)):
+        raise ct.WinError(ct.get_last_error())
+    try:
+        privilege = ShutdownPrivilege(count=1, attributes=2)  # SE_PRIVILEGE_ENABLED
+        luid = ct.byref(privilege, ShutdownPrivilege.luid_low.offset)
+        if not advapi.LookupPrivilegeValueW(None, "SeShutdownPrivilege", luid):
+            raise ct.WinError(ct.get_last_error())
+        previous = ShutdownPrivilege()
+        size = wt.DWORD()
+        ct.set_last_error(0)
+        adjusted = advapi.AdjustTokenPrivileges(token, False, ct.byref(privilege),
+                                                ct.sizeof(previous), ct.byref(previous), ct.byref(size))
+        error = ct.get_last_error()
+        if not adjusted or error:
+            raise ct.WinError(error)
+        try:
+            planned_application_shutdown = 0x80040000
+            shutdown = advapi.InitiateSystemShutdownExW
+            if not shutdown(None, "Pulse", 0, False, False, planned_application_shutdown):
+                error = ct.get_last_error()
+                if not allow_locked_force or error != 1271:  # ERROR_MACHINE_LOCKED
+                    raise ct.WinError(error)
+                if not shutdown(None, "Pulse", 0, True, False, planned_application_shutdown):
+                    raise ct.WinError(ct.get_last_error())
+        finally:
+            advapi.AdjustTokenPrivileges(token, False, ct.byref(previous), 0, None, None)
+    finally:
+        kernel.CloseHandle(token)
 
 
 class PCStatus:
@@ -47,6 +107,31 @@ def credentials():
     return key
 
 
+def boot_event():
+    script = """
+        $ErrorActionPreference = 'Stop'
+        $boot = Get-WinEvent -FilterHashtable @{
+            LogName='System'; ProviderName='Microsoft-Windows-Kernel-Boot'; Id=27
+        } -MaxEvents 1
+        $type = [int] $boot.Properties[0].Value
+        if ($type -in 0,1) {
+            $ms = ([DateTimeOffset] $boot.TimeCreated).ToUnixTimeMilliseconds()
+            Write-Output "$($boot.RecordId) $ms"
+        }
+    """
+    try:
+        result = subprocess.check_output(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+            creationflags=subprocess.CREATE_NO_WINDOW, timeout=8, stderr=subprocess.DEVNULL,
+            env={k:v for k,v in os.environ.items() if k.upper() != "PSMODULEPATH"}).split()
+        if len(result) == 2:
+            record, occurred_ms = (int(value) for value in result)
+            event_id = uuid.uuid5(uuid.NAMESPACE_OID, f"pulse-boot:{record}:{occurred_ms}")
+            return "boot", event_id, occurred_ms
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return None
+
+
 def run():
     user = ct.WinDLL("user32", use_last_error=True)
     kernel = ct.WinDLL("kernel32", use_last_error=True)
@@ -60,39 +145,93 @@ def run():
     status = PCStatus(ROOT)
     paused = threading.Event()
     refresh = threading.Event()
+    power_events = deque(maxlen=256)
+    event_lock = threading.Lock()
+    report_lock = threading.Lock()
+    remote_sleep_until = 0
     power = ct.WinDLL("powrprof")
     power.SetSuspendState.argtypes = (ct.c_ubyte, ct.c_ubyte, ct.c_ubyte)
     power.SetSuspendState.restype = ct.c_ubyte
 
     def notify(event):
-        if event == "online" and paused.is_set():
-            return
-        try:
-            command = cloud.notify(event)
-        except (OSError, ValueError, KeyError, subprocess.SubprocessError):
-            status.update(connection="unreachable")
-            return None
-        if event == "online" and paused.is_set():
-            return None
-        status.update(connection=event, reported_at=int(time.time()))
-        return command
+        if event == "online" and not paused.is_set():
+            try:
+                cloud.prepare_online()
+            except (OSError, ValueError, subprocess.SubprocessError):
+                with report_lock:
+                    if not paused.is_set():
+                        status.update(connection="unreachable")
+                return False, None
+        # An in-flight online heartbeat must finish before the final shutdown report.
+        with report_lock:
+            if event == "online" and paused.is_set():
+                return False, None
+            try:
+                command = cloud.notify(event)
+            except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+                status.update(connection="unreachable")
+                return False, None
+            if event == "online" and paused.is_set():
+                return False, None
+            status.update(connection=event, reported_at=int(time.time()))
+            return True, command
+
+    def queue_boot():
+        boot = boot_event()
+        if boot is not None:
+            with event_lock:
+                power_events.append(boot)
+            refresh.set()
 
     def poll():
+        nonlocal remote_sleep_until
+        retry = 1
+        event_retry = 1
         while True:
             refresh.clear()
-            command = notify("online")
-            if not paused.is_set():
+            online, command = notify("online")
+            delay = 7
+            if online and not paused.is_set():
+                retry = 1
+                with event_lock:
+                    event = power_events[0] if power_events else None
+                if event is not None and command is None:
+                    try:
+                        acknowledged = cloud.report_power_event(event)
+                    except (OSError, ValueError, KeyError):
+                        acknowledged = False
+                    if acknowledged:
+                        event_retry = 1
+                        with event_lock:
+                            if power_events and power_events[0] == event:
+                                power_events.popleft()
+                            if power_events:
+                                refresh.set()
+                    else:
+                        delay = event_retry
+                        event_retry = min(event_retry * 2, 7)
                 if command in ("sleep", "shutdown"):
                     status.update(request=command, request_at=int(time.time()))
                 try:
-                    if command == "sleep" and not power.SetSuspendState(0, 0, 0):
-                        status.update(event="sleep_failed", event_at=int(time.time()))
+                    if command == "sleep":
+                        with event_lock:
+                            remote_sleep_until = time.monotonic() + REMOTE_SLEEP_QUIET_SECONDS
+                        if not power.SetSuspendState(0, 0, 0):
+                            with event_lock:
+                                remote_sleep_until = 0
+                            status.update(event="sleep_failed", event_at=int(time.time()))
                     elif command == "shutdown":
-                        subprocess.run([str(Path(os.environ["SystemRoot"]) / "System32/shutdown.exe"),
-                                        "/s", "/t", "0"], check=True)
-                except (OSError, subprocess.SubprocessError):
-                    status.update(event=command + "_failed", event_at=int(time.time()))
-            refresh.wait(7)
+                        request_shutdown(allow_locked_force=(ROOT / "allow-locked-shutdown").is_file())
+                except (OSError, subprocess.SubprocessError) as error:
+                    if command == "sleep":
+                        with event_lock:
+                            remote_sleep_until = 0
+                    status.update(event=command + "_failed", event_at=int(time.time()),
+                                  power_error=getattr(error, "winerror", None))
+            elif not paused.is_set():
+                delay = retry
+                retry = min(retry * 2, 7)
+            refresh.wait(delay)
 
     callback = ct.WINFUNCTYPE(ct.c_ssize_t, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
     user.DefWindowProcW.argtypes = callback._argtypes_
@@ -100,12 +239,19 @@ def run():
 
     @callback
     def proc(hwnd, message, wparam, lparam):
+        nonlocal remote_sleep_until
         if message == 0x218:  # WM_POWERBROADCAST
             if wparam == 4:
                 paused.set()
                 status.update(event="sleep", event_at=int(time.time()))
                 notify("sleep")
             elif wparam in (7, 18):
+                if wparam == 18:
+                    # Windows can report a resume moments after a remote sleep request.
+                    with event_lock:
+                        if time.monotonic() >= remote_sleep_until:
+                            power_events.append(("resume", uuid.uuid4(), time.time_ns() // 1_000_000))
+                        remote_sleep_until = 0
                 paused.clear()
                 status.update(event="resume", event_at=int(time.time()))
                 refresh.set()
@@ -132,6 +278,7 @@ def run():
     if not window:
         raise ct.WinError(ct.get_last_error())
     threading.Thread(target=poll, daemon=True).start()
+    threading.Thread(target=queue_boot, daemon=True).start()
     msg = wt.MSG()
     while user.GetMessageW(ct.byref(msg), None, 0, 0) > 0:
         user.DispatchMessageW(ct.byref(msg))

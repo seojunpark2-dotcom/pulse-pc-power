@@ -33,7 +33,7 @@ def target(key):
         $nic.MacAddress.Replace('-','')"""
     raw = subprocess.check_output(["powershell.exe", "-NoProfile", "-Command", script],
         env={k:v for k,v in os.environ.items() if k.upper() != "PSMODULEPATH"},
-        creationflags=subprocess.CREATE_NO_WINDOW).strip()
+        creationflags=subprocess.CREATE_NO_WINDOW, timeout=10).strip()
     mac = bytes.fromhex(raw.decode())
     if len(mac) != 6:
         raise ValueError("No network adapter")
@@ -61,12 +61,21 @@ class Cloud:
         self.target = None
         self.used = set()
 
+    def report_power_event(self, event):
+        kind, event_id, occurred_ms = event
+        result = request("pulse_power_event", dict(token=sign(self.key, "pulse-v2"),
+            event_id=str(event_id), kind=kind, occurred_ms=occurred_ms), timeout=1.2)["result"]
+        return result in ("ok", "expired", "clock")
+
+    def prepare_online(self):
+        if self.target is None:
+            self.target = target(self.key)
+
     def notify(self, event):
         if event != "online":
             rpc(self.key, event, timeout=1.2)
             return None
-        if self.target is None:
-            self.target = target(self.key)
+        self.prepare_online()
         result = rpc(self.key, "online", self.target)["result"]
         if result == "none":
             return None

@@ -14,7 +14,7 @@ from companion import ROOT, credentials
 from cloud import PUBLISHABLE, RPC_ROOT, sign
 from pairing import confirmed, publish
 
-PACKAGE = ROOT / "windows-2.4.1"
+PACKAGE = ROOT / "windows-2.5.0"
 
 WOL_PROMPT = """이 Windows PC에서 Pulse의 Wake-on-LAN을 설정해 줘.
 먼저 실제 유선 이더넷 랜카드와 매직 패킷 설정, Windows의 깨우기 허용 상태를 읽어서 결과를 알려줘. 여러 랜카드가 있으면 어떤 장치를 설정할지 확인해 줘.
@@ -179,7 +179,7 @@ def install(reset=False):
     provision(reset)
     key = credentials()
     powershell("""$ErrorActionPreference='Stop'
-$root = Join-Path $env:LOCALAPPDATA 'PulsePower/windows-2.4.1'
+$root = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd()))
 $shell = New-Object -ComObject WScript.Shell
 $shortcut = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Startup')) 'Pulse Power.lnk'))
 $shortcut.TargetPath = Join-Path $root 'runtime/pythonw.exe'
@@ -190,7 +190,7 @@ $status = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Progra
 $status.TargetPath = Join-Path $root 'runtime/pythonw.exe'
 $status.Arguments = '"' + (Join-Path $root 'setup_windows.py') + '" --status'
 $status.WorkingDirectory = $root
-$status.Save()""")
+$status.Save()""", base64.b64encode(str(package).encode("utf-8")).decode("ascii"))
     proc = subprocess.Popen([str(exe), str(package / "companion.py")], cwd=package,
                             creationflags=subprocess.CREATE_NO_WINDOW)
     notice = ""

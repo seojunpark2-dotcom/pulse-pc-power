@@ -1,4 +1,16 @@
-# Pulse 2.4.0
+# Pulse 2.6.5
+
+## Windows 잠금 화면에서 종료
+
+Windows용 Pulse는 잠금 오류로 정상 종료가 거부됐을 때 강제 종료를 재시도할 수 있습니다. 사용할 PC에서 `%LOCALAPPDATA%\PulsePower\allow-locked-shutdown` 파일을 만들면 이 옵션이 활성화됩니다. 강제 종료 시 저장하지 않은 작업이 사라질 수 있습니다. Android 앱의 기존 종료 버튼으로 요청할 수 있습니다.
+
+## 2.6.1 전원 상태와 집 Wi-Fi 알림 설정
+
+전원 화면은 집 안과 밖 모두 서버의 최근 Windows 상태 보고를 바탕으로 **온라인**, **절전**, **오프라인**을 표시합니다. 전원 요청을 보낸 뒤에도 상태를 확인하며, 서버에서 바뀐 상태를 받으면 화면에 반영합니다.
+
+**설정 → 집 Wi-Fi → 현재 Wi-Fi 추가**에서 집 네트워크를 하나씩 등록합니다. 등록된 Wi-Fi에서는 PC 시작 및 절전 해제 알림을 생략합니다. 집 Wi-Fi가 등록된 상태에서 Android가 연결된 Wi-Fi 이름을 가리면 해당 알림도 생략합니다. 앱이 닫혀 있을 때도 Wi-Fi 이름을 확인하려면 Android의 위치 서비스와 정확한 위치 권한을 켜고 앱 위치 권한을 **항상 허용**으로 설정합니다. 등록 목록은 휴대폰에 저장됩니다.
+
+Android **설정 → PC 켜짐 · 절전 해제**를 켜고 알림을 허용하면 PC에서 직접 켜거나 절전을 해제했을 때도 알림을 받을 수 있습니다. Windows용 Pulse 2.5.0과 서버의 `cloud_power_events.sql`이 필요합니다. 부팅 알림은 Windows 로그인 후 Pulse가 실행되고 서버에 연결되면 전달됩니다. Android에서 알림을 켜 두면 알림 확인 서비스가 백그라운드에서 실행됩니다. 배터리 절약 정책이나 네트워크 단절로 전달이 늦어질 수 있습니다.
 
 ## 바로 다운로드
 
@@ -54,7 +66,7 @@ Windows PC를 안드로이드에서 제어합니다. 2.0은 인터넷을 통해 
 
 ## 빌드
 
-Android Studio JBR, SDK 35, Build Tools 36.0.0 환경에서 `pwsh -File android/build.ps1`을 실행합니다. Windows 패키지는 CPython 3.14 x64에서 `python package_windows.py Pulse-Windows-2.4.1.zip`으로 만듭니다. 자체 서버를 사용하려면 `cloud.py`와 `android/Cloud.java`의 프로젝트 주소와 게시 가능한 키를 함께 교체합니다.
+Android Studio JBR, SDK 35, Build Tools 36.0.0 환경에서 `pwsh -File android/build.ps1`을 실행합니다. Windows 패키지는 CPython 3.14 x64에서 `python package_windows.py Pulse-Windows-2.5.0.zip`으로 만듭니다. 자체 서버를 사용하려면 `cloud.py`와 `android/Cloud.java`의 프로젝트 주소와 게시 가능한 키를 함께 교체합니다.
 
 ## 기존 웹 앱 구성
 

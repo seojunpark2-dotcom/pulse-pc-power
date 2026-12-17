@@ -92,7 +92,20 @@ final class Cloud {
         try (DatagramSocket socket = new DatagramSocket()) {
             wifi.network.bindSocket(socket);
             socket.setBroadcast(true);
-            for (int i = 0; i < 3; i++) socket.send(new DatagramPacket(packet, packet.length, wifi.broadcast, 9));
+            InetAddress limited = InetAddress.getByAddress(new byte[]{-1, -1, -1, -1});
+            IOException failure = null;
+            boolean sent = false;
+            for (InetAddress destination : new LinkedHashSet<>(Arrays.asList(wifi.broadcast, limited))) {
+                try {
+                    for (int i = 0; i < 3; i++) {
+                        socket.send(new DatagramPacket(packet, packet.length, destination, 9));
+                        sent = true;
+                    }
+                } catch (IOException error) {
+                    failure = error;
+                }
+            }
+            if (!sent && failure != null) throw failure;
         }
     }
 }
