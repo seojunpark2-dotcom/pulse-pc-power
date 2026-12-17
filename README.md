@@ -1,5 +1,12 @@
 # Pulse 2.4.0
 
+## 바로 다운로드
+
+- [Windows용 Pulse 2.4.1 (ZIP)](https://github.com/seojunpark2-dotcom/pulse-downloads/releases/download/v2.4.1/Pulse-Windows-2.4.1.zip)
+- [Android용 Pulse 2.4.0 (APK)](https://github.com/seojunpark2-dotcom/pulse-downloads/releases/download/v2.4.1/Pulse-Android-2.4.0.apk)
+
+두 파일 모두 GitHub 로그인 없이 다운로드할 수 있습니다.
+
 처음 QR 연결을 마치면 Windows에서 유선 랜카드와 Wake-on-LAN 설정을 확인할 프롬프트를 복사할 수 있습니다. 절전 해제와 완전 종료 후 켜기는 별도로 검증하세요.
 
 시작 메뉴의 **Pulse PC 전원**에는 온라인 상태, 서버 보고 시각, 휴대폰에서 받은 요청과 Windows 전원 알림이 표시됩니다. 휴대폰에서 연결을 해제했다면 우측 상단의 **앱 연결 QR**로 새 QR을 열 수 있습니다. 창을 닫아도 Windows용 Pulse는 백그라운드에서 실행됩니다. 업데이트 직후 이전 프로그램이 실행 중이면 Windows에 다시 로그인하여 교체할 수 있습니다.
