@@ -1,4 +1,4 @@
-# Pulse 2.6.5
+# Pulse 2.6.6
 
 ## Windows 잠금 화면에서 종료
 

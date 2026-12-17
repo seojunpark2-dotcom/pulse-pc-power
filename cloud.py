@@ -27,7 +27,7 @@ def request(function, data, timeout=5):
         return json.loads(response.read(1024))
 
 
-def target(key):
+def adapter_mac():
     script = """$nic = Get-NetAdapter -Physical | Where-Object Status -eq Up |
         Sort-Object { $_.PhysicalMediaType -ne '802.3' } | Select-Object -First 1
         $nic.MacAddress.Replace('-','')"""
@@ -37,6 +37,12 @@ def target(key):
     mac = bytes.fromhex(raw.decode())
     if len(mac) != 6:
         raise ValueError("No network adapter")
+    return mac
+
+
+def target(key, mac=None):
+    if mac is None:
+        mac = adapter_mac()
     mask = hmac.digest(key, b"mac", "sha256")
     return bytes(a ^ b for a, b in zip(mac, mask)).hex()
 
@@ -55,10 +61,10 @@ def verify(key, message, now, used):
 
 
 class Cloud:
-    def __init__(self, key, root):
+    def __init__(self, key, root, mac=None):
         self.key = key
         self.root = root
-        self.target = None
+        self.target = target(key, mac) if mac is not None else None
         self.used = set()
 
     def report_power_event(self, event):

@@ -1,6 +1,7 @@
 """Windows companion for the Pulse Android relay."""
 import ctypes as ct
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from ctypes import wintypes as wt
 import json
 import os
@@ -12,6 +13,7 @@ import uuid
 
 ROOT = Path(os.environ.get("LOCALAPPDATA", ".")) / "PulsePower"
 REMOTE_SLEEP_QUIET_SECONDS = 30
+COMMAND_POLL_SECONDS = 2
 
 
 class ShutdownPrivilege(ct.Structure):
@@ -139,9 +141,15 @@ def run():
     mutex = kernel.CreateMutexW(None, False, "Local\\PulseCompanion")
     if not mutex or ct.get_last_error() == 183:
         return
-    from cloud import Cloud
-    key = credentials()
-    cloud = Cloud(key, ROOT)
+    from cloud import Cloud, adapter_mac
+    with ThreadPoolExecutor(max_workers=1) as startup:
+        discovered = startup.submit(adapter_mac)
+        key = credentials()
+        try:
+            mac = discovered.result()
+        except (OSError, ValueError, subprocess.SubprocessError):
+            mac = None  # Networking may still be starting. The poll loop retries.
+    cloud = Cloud(key, ROOT, mac)
     status = PCStatus(ROOT)
     paused = threading.Event()
     refresh = threading.Event()
@@ -190,7 +198,7 @@ def run():
         while True:
             refresh.clear()
             online, command = notify("online")
-            delay = 7
+            delay = COMMAND_POLL_SECONDS
             if online and not paused.is_set():
                 retry = 1
                 with event_lock:
@@ -209,7 +217,7 @@ def run():
                                 refresh.set()
                     else:
                         delay = event_retry
-                        event_retry = min(event_retry * 2, 7)
+                        event_retry = min(event_retry * 2, COMMAND_POLL_SECONDS)
                 if command in ("sleep", "shutdown"):
                     status.update(request=command, request_at=int(time.time()))
                 try:
@@ -230,7 +238,7 @@ def run():
                                   power_error=getattr(error, "winerror", None))
             elif not paused.is_set():
                 delay = retry
-                retry = min(retry * 2, 7)
+                retry = min(retry * 2, COMMAND_POLL_SECONDS)
             refresh.wait(delay)
 
     callback = ct.WINFUNCTYPE(ct.c_ssize_t, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)

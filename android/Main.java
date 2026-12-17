@@ -548,7 +548,7 @@ public class Main extends Activity {
             command("status");
             renderPowerState();
             handler.postDelayed(this, pcState.transitioning() || pcState.visible() != PowerState.Mode.ONLINE
-                ? 1000 : 6000);
+                ? 750 : 3000);
         }
     };
     @Override public void onWindowFocusChanged(boolean focused) {
