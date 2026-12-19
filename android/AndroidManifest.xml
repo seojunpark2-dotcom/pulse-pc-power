@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="kr.pulse.power" android:versionCode="14" android:versionName="2.7.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="kr.pulse.power" android:versionCode="15" android:versionName="2.7.1">
  <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
  <uses-permission android:name="android.permission.INTERNET"/>
  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
@@ -15,6 +15,10 @@
  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
  <uses-feature android:name="android.hardware.camera" android:required="false"/>
  <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
+ <queries>
+  <intent><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="http"/></intent>
+  <intent><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="https"/></intent>
+ </queries>
  <application android:label="Pulse" android:icon="@drawable/icon" android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar">
   <activity android:name=".Scan" android:screenOrientation="portrait" android:exported="false"/>
   <activity android:name=".Main" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">

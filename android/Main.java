@@ -20,6 +20,7 @@ public class Main extends Activity {
     private static final int BACKGROUND = 0xff101722, SURFACE = 0xff1a2533;
     private static final int TEXT = 0xfff1f5fa, SECONDARY = 0xffa9b8ca, MINT = 0xff72e5bc;
     private static final String ROUTER_WAKE_URL = "routerWakeUrl";
+    private static final String ROUTER_WAKE_OPENED = "routerWakeOpened";
     private static final ExecutorService pairingIo = Executors.newSingleThreadExecutor();
     private TextView status, feedback, relayStatus, settingsFeedback;
     private Button sleep;
@@ -202,6 +203,16 @@ public class Main extends Activity {
         renderRelay();
         button(prefs.contains(ROUTER_WAKE_URL) ? "공유기 깨우기 주소 수정" : "공유기 깨우기 주소 등록",
             SURFACE, TEXT, this::editRouterWake);
+        if (prefs.contains(ROUTER_WAKE_URL)) {
+            button("기존 WOL 탭으로 돌아가기", SURFACE, TEXT, () -> {
+                if (!openRouterWake(prefs.getString(ROUTER_WAKE_URL, ""), true))
+                    settingsFeedback.setText("WOL 페이지를 열 수 없어요.");
+            });
+            button("WOL 페이지 새로 열기", SURFACE, TEXT, () -> {
+                if (!openRouterWake(prefs.getString(ROUTER_WAKE_URL, ""), false))
+                    settingsFeedback.setText("WOL 페이지를 열 수 없어요.");
+            });
+        }
         button(prefs.getBoolean("homeRelay", false) ? "집 중계기 끄기" : "이 기기를 집 중계기로 사용",
             SURFACE, TEXT, () -> {
             if (prefs.getBoolean("homeRelay", false)) {
@@ -241,7 +252,7 @@ public class Main extends Activity {
             .setView(address)
             .setNegativeButton("취소", null)
             .setNeutralButton("삭제", (d, i) -> {
-                prefs.edit().remove(ROUTER_WAKE_URL).apply();
+                prefs.edit().remove(ROUTER_WAKE_URL).remove(ROUTER_WAKE_OPENED).apply();
                 showSettings();
             })
             .setPositiveButton("저장", null).create();
@@ -252,16 +263,36 @@ public class Main extends Activity {
                 address.setError("로그인 정보 없이 http:// 또는 https:// 주소를 입력하세요.");
                 return;
             }
-            prefs.edit().putString(ROUTER_WAKE_URL, url).apply();
+            SharedPreferences.Editor edit = prefs.edit().putString(ROUTER_WAKE_URL, url);
+            if (!url.equals(prefs.getString(ROUTER_WAKE_URL, ""))) edit.putString(ROUTER_WAKE_OPENED, "");
+            edit.apply();
             dialog.dismiss();
             showSettings();
         });
     }
 
-    private boolean openRouterWake(String url) {
+    private boolean openRouterWake(String url, boolean reuseBrowser) {
+        if (!RouterWake.valid(url)) return false;
+        Intent page = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
+            .addCategory(Intent.CATEGORY_BROWSABLE);
+        if (reuseBrowser && url.equals(prefs.getString(ROUTER_WAKE_OPENED, url))) {
+            android.content.pm.ResolveInfo target = getPackageManager()
+                .resolveActivity(page, PackageManager.MATCH_DEFAULT_ONLY);
+            if (target != null && target.activityInfo != null) {
+                Intent resume = getPackageManager().getLaunchIntentForPackage(target.activityInfo.packageName);
+                if (resume != null) {
+                    try {
+                        startActivity(resume);
+                        return true;
+                    } catch (ActivityNotFoundException | SecurityException ignored) {
+                        // The browser may have been removed or disabled.
+                    }
+                }
+            }
+        }
         try {
-            startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
-                .addCategory(Intent.CATEGORY_BROWSABLE));
+            startActivity(page);
+            prefs.edit().putString(ROUTER_WAKE_OPENED, url).apply();
             return true;
         } catch (ActivityNotFoundException | SecurityException ignored) {
             return false;
@@ -508,7 +539,7 @@ public class Main extends Activity {
                     }
                 } else {
                     pending = false;
-                    boolean routerOpened = "routerWake".equals(value) && openRouterWake(routerWake);
+                    boolean routerOpened = "routerWake".equals(value) && openRouterWake(routerWake, true);
                     boolean confirming = "sent".equals(value) || "queued".equals(value) || "wakeUnconfirmed".equals(value);
                     if (wakeAt > 0 && !confirming && !routerOpened
                             && prefs.getLong(PowerAlerts.WAKE_AT, 0) == wakeAt)
@@ -517,7 +548,7 @@ public class Main extends Activity {
                         pcState.observe("online", SystemClock.elapsedRealtime());
                         setFeedback("");
                     } else if (routerOpened) {
-                        setFeedback("브라우저에서 PC를 깨운 뒤 Pulse로 돌아오세요.");
+                        setFeedback("브라우저의 기존 WOL 탭에서 PC를 깨우세요. 탭이 없으면 설정에서 WOL 페이지를 새로 여세요.");
                     } else if (confirming) {
                         setFeedback("PC 상태를 확인하는 중이에요.");
                     } else {
