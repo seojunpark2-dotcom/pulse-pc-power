@@ -14,8 +14,8 @@ Android **설정 → PC 켜짐 · 절전 해제**를 켜고 알림을 허용하�
 
 ## 바로 다운로드
 
-- [Windows용 Pulse 2.4.1 (ZIP)](https://github.com/seojunpark2-dotcom/pulse-downloads/releases/download/v2.4.1/Pulse-Windows-2.4.1.zip)
-- [Android용 Pulse 2.4.0 (APK)](https://github.com/seojunpark2-dotcom/pulse-downloads/releases/download/v2.4.1/Pulse-Android-2.4.0.apk)
+- [Windows용 Pulse 2.6.6 (ZIP)](https://github.com/seojunpark2-dotcom/pulse-downloads/releases/download/v2.6.6/Pulse-Windows-2.6.6.zip)
+- [Android용 Pulse 2.6.6 (APK)](https://github.com/seojunpark2-dotcom/pulse-downloads/releases/download/v2.6.6/Pulse.-.2.6.6.apk)
 
 두 파일 모두 GitHub 로그인 없이 다운로드할 수 있습니다.
 
