@@ -1,4 +1,12 @@
-# Pulse 2.6.6
+# Pulse 2.7.0
+
+## 공기계 없이 공유기로 PC 깨우기
+
+1. Windows의 **Pulse PC 전원 → 공유기 깨우기 설정**에서 유선 MAC 주소를 확인하고, 공유기의 WOL 기능에 PC를 등록합니다.
+2. Android **설정 → 공유기 깨우기 주소 등록**에서 공유기가 표시하는 WOL 전용 외부 접속 주소를 입력합니다.
+3. 집 중계기가 연결되지 않은 상태에서 Pulse의 전원 버튼을 누르면 브라우저에서 WOL 페이지가 열립니다. 공유기 화면에서 PC를 깨우고 Pulse로 돌아오면 서버에 보고된 온라인 상태를 확인할 수 있습니다.
+
+공유기에 따라 별도 WOL 비밀번호나 이미지 인증이 필요합니다. Pulse는 공유기 로그인 정보를 저장하지 않습니다. HTTP WOL 주소는 로그인 정보가 암호화되지 않으므로 공유기 관리자 비밀번호와 다른 WOL 전용 비밀번호를 사용하세요. Windows 프로그램은 기존과 같이 사용자 로그인 때 시작합니다.
 
 ## Windows 잠금 화면에서 종료
 
@@ -14,8 +22,7 @@ Android **설정 → PC 켜짐 · 절전 해제**를 켜고 알림을 허용하�
 
 ## 바로 다운로드
 
-- [Windows용 Pulse 2.6.6 (ZIP)](https://github.com/seojunpark2-dotcom/pulse-pc-power/releases/download/v2.6.6/Pulse-Windows-2.6.6.zip)
-- [Android용 Pulse 2.6.6 (APK)](https://github.com/seojunpark2-dotcom/pulse-pc-power/releases/download/v2.6.6/Pulse.-.2.6.6.apk)
+[최신 릴리스](https://github.com/seojunpark2-dotcom/pulse-pc-power/releases/latest)에서 Windows ZIP과 Android APK를 받을 수 있습니다.
 
 두 파일 모두 GitHub 로그인 없이 다운로드할 수 있습니다.
 
