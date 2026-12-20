@@ -19,9 +19,6 @@ public class Main extends Activity {
     private static final int ALLOW_POWER_ALERTS = 22, ALLOW_HOME_WIFI = 23;
     private static final int BACKGROUND = 0xff101722, SURFACE = 0xff1a2533;
     private static final int TEXT = 0xfff1f5fa, SECONDARY = 0xffa9b8ca, MINT = 0xff72e5bc;
-    private static final String ROUTER_WAKE_URL = "routerWakeUrl";
-    private static final String ROUTER_WAKE_OPENED = "routerWakeOpened";
-    private static final String RELAY_WAKE_ONLY = "relayWakeOnly";
     private static final ExecutorService pairingIo = Executors.newSingleThreadExecutor();
     private TextView status, feedback, relayStatus, settingsFeedback;
     private Button sleep;
@@ -78,6 +75,8 @@ public class Main extends Activity {
     public void onCreate(Bundle bundle) {
         super.onCreate(bundle);
         prefs = getSharedPreferences("pulse", 0);
+        if (prefs.contains("routerWakeUrl") || prefs.contains("routerWakeOpened") || prefs.contains("relayWakeOnly"))
+            prefs.edit().remove("routerWakeUrl").remove("routerWakeOpened").remove("relayWakeOnly").apply();
         getWindow().setStatusBarColor(BACKGROUND);
         getWindow().setNavigationBarColor(BACKGROUND);
         getWindow().getDecorView().setSystemUiVisibility(0);
@@ -202,28 +201,6 @@ public class Main extends Activity {
         label("연결", 15, SECONDARY);
         relayStatus = label("", 15, SECONDARY);
         renderRelay();
-        Switch relayWake = new Switch(this);
-        relayWake.setText("집 중계기로만 깨우기");
-        relayWake.setTextColor(TEXT);
-        relayWake.setTextSize(16);
-        relayWake.setPadding(dp(16), 0, dp(16), 0);
-        relayWake.setBackground(shape(SURFACE, 16));
-        relayWake.setChecked(prefs.getBoolean(RELAY_WAKE_ONLY, false));
-        relayWake.setOnCheckedChangeListener((view, checked) ->
-            prefs.edit().putBoolean(RELAY_WAKE_ONLY, checked).apply());
-        panel.addView(relayWake, new LinearLayout.LayoutParams(-1, dp(60)));
-        button(prefs.contains(ROUTER_WAKE_URL) ? "공유기 깨우기 주소 수정" : "공유기 깨우기 주소 등록",
-            SURFACE, TEXT, this::editRouterWake);
-        if (prefs.contains(ROUTER_WAKE_URL)) {
-            button("기존 WOL 탭으로 돌아가기", SURFACE, TEXT, () -> {
-                if (!openRouterWake(prefs.getString(ROUTER_WAKE_URL, ""), true))
-                    settingsFeedback.setText("WOL 페이지를 열 수 없어요.");
-            });
-            button("WOL 페이지 새로 열기", SURFACE, TEXT, () -> {
-                if (!openRouterWake(prefs.getString(ROUTER_WAKE_URL, ""), false))
-                    settingsFeedback.setText("WOL 페이지를 열 수 없어요.");
-            });
-        }
         button(prefs.getBoolean("homeRelay", false) ? "집 중계기 끄기" : "이 기기를 집 중계기로 사용",
             SURFACE, TEXT, () -> {
             if (prefs.getBoolean("homeRelay", false)) {
@@ -248,66 +225,6 @@ public class Main extends Activity {
     @Override public void onBackPressed() {
         if (settingsOpen) showControls();
         else super.onBackPressed();
-    }
-
-    private void editRouterWake() {
-        EditText address = new EditText(this);
-        address.setSingleLine();
-        address.setInputType(android.text.InputType.TYPE_CLASS_TEXT
-            | android.text.InputType.TYPE_TEXT_VARIATION_URI);
-        address.setHint("https://");
-        address.setText(prefs.getString(ROUTER_WAKE_URL, ""));
-        AlertDialog dialog = new AlertDialog.Builder(this)
-            .setTitle("공유기 WOL 주소")
-            .setMessage("공유기의 WOL 전용 외부 접속 주소를 입력하세요. HTTP 주소에서는 로그인 정보가 암호화되지 않습니다.")
-            .setView(address)
-            .setNegativeButton("취소", null)
-            .setNeutralButton("삭제", (d, i) -> {
-                prefs.edit().remove(ROUTER_WAKE_URL).remove(ROUTER_WAKE_OPENED).apply();
-                showSettings();
-            })
-            .setPositiveButton("저장", null).create();
-        dialog.show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            String url = address.getText().toString().trim();
-            if (!RouterWake.valid(url)) {
-                address.setError("로그인 정보 없이 http:// 또는 https:// 주소를 입력하세요.");
-                return;
-            }
-            SharedPreferences.Editor edit = prefs.edit().putString(ROUTER_WAKE_URL, url);
-            if (!url.equals(prefs.getString(ROUTER_WAKE_URL, ""))) edit.putString(ROUTER_WAKE_OPENED, "");
-            edit.apply();
-            dialog.dismiss();
-            showSettings();
-        });
-    }
-
-    private boolean openRouterWake(String url, boolean reuseBrowser) {
-        if (!RouterWake.valid(url)) return false;
-        Intent page = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
-            .addCategory(Intent.CATEGORY_BROWSABLE);
-        if (reuseBrowser && url.equals(prefs.getString(ROUTER_WAKE_OPENED, url))) {
-            android.content.pm.ResolveInfo target = getPackageManager()
-                .resolveActivity(page, PackageManager.MATCH_DEFAULT_ONLY);
-            if (target != null && target.activityInfo != null) {
-                Intent resume = getPackageManager().getLaunchIntentForPackage(target.activityInfo.packageName);
-                if (resume != null) {
-                    try {
-                        startActivity(resume);
-                        return true;
-                    } catch (ActivityNotFoundException | SecurityException ignored) {
-                        // The browser may have been removed or disabled.
-                    }
-                }
-            }
-        }
-        try {
-            startActivity(page);
-            prefs.edit().putString(ROUTER_WAKE_OPENED, url).apply();
-            return true;
-        } catch (ActivityNotFoundException | SecurityException ignored) {
-            return false;
-        }
     }
 
     private void powerAction() {
@@ -495,8 +412,6 @@ public class Main extends Activity {
         }
         int version = commandVersion;
         String key = prefs.getString("key", "");
-        String routerWake = prefs.getString(ROUTER_WAKE_URL, "");
-        boolean relayOnly = prefs.getBoolean(RELAY_WAKE_ONLY, false);
         io.execute(() -> {
             String result;
             boolean connectedRelay = false;
@@ -513,20 +428,9 @@ public class Main extends Activity {
                         else if (connectedRelay) {
                             relayWakeAttempted = true;
                             result = Cloud.send(key, "wake");
+                            if ("unavailable".equals(result)) result = "relayOffline";
                         }
-                        else if (result.equals("unpaired")) result = "error";
-                        else if (relayOnly) result = "relayOffline";
-                        else {
-                            String ssid = HomeWifi.current(this);
-                            boolean home = ssid != null && HomeWifi.saved(prefs).contains(ssid);
-                            boolean routerConfigured = RouterWake.valid(routerWake);
-                            Cloud.Wifi wifi = !routerConfigured || home ? Cloud.wifi(this) : null;
-                            if (wifi == null) result = routerConfigured ? "routerWake" : "noWifi";
-                            else {
-                                Cloud.wake(key, response.getString("target"), wifi);
-                                result = "sent";
-                            }
-                        }
+                        else result = result.equals("unpaired") ? "error" : "relayOffline";
                     }
                 }
             } catch (Exception e) { result = relayWakeAttempted ? "wakeUnconfirmed" : "error"; }
@@ -552,16 +456,13 @@ public class Main extends Activity {
                     }
                 } else {
                     pending = false;
-                    boolean routerOpened = "routerWake".equals(value) && openRouterWake(routerWake, true);
                     boolean confirming = "sent".equals(value) || "queued".equals(value) || "wakeUnconfirmed".equals(value);
-                    if (wakeAt > 0 && !confirming && !routerOpened
+                    if (wakeAt > 0 && !confirming
                             && prefs.getLong(PowerAlerts.WAKE_AT, 0) == wakeAt)
                         prefs.edit().remove(PowerAlerts.WAKE_AT).apply();
                     if ("alreadyOnline".equals(value)) {
                         pcState.observe("online", SystemClock.elapsedRealtime());
                         setFeedback("");
-                    } else if (routerOpened) {
-                        setFeedback("브라우저의 기존 WOL 탭에서 PC를 깨우세요. 탭이 없으면 설정에서 WOL 페이지를 새로 여세요.");
                     } else if (confirming) {
                         setFeedback("PC 상태를 확인하는 중이에요.");
                     } else {
@@ -569,8 +470,7 @@ public class Main extends Activity {
                         if ("relayOffline".equals(value)) {
                             setFeedback("집 중계기가 오프라인이에요. 공기계의 집 Wi-Fi와 Pulse 중계기 알림을 확인하세요.");
                         } else {
-                            setFeedback("noWifi".equals(value) ? "설정에서 공유기 WOL 주소를 등록하거나 집 중계기를 연결하세요."
-                                : "요청에 실패했어요. PC 연결을 확인해 주세요.");
+                            setFeedback("요청에 실패했어요. PC 연결을 확인해 주세요.");
                         }
                     }
                 }

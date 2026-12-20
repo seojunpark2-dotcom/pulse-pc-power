@@ -56,39 +56,9 @@ $qrButton.Add_Click({
 })
 $form.Controls.Add($qrButton)
 
-$wolButton = New-Object Windows.Forms.Button
-$wolButton.Text = '공유기 깨우기 설정'
-$wolButton.SetBounds(24, 242, 170, 36)
-$wolButton.FlatStyle = 'Flat'
-$wolButton.BackColor = $mint
-$wolButton.ForeColor = $form.BackColor
-$wolButton.Add_Click({
-    try {
-        $adapter = Get-NetAdapter -Physical | Where-Object Status -eq Up |
-            Sort-Object { $_.PhysicalMediaType -ne '802.3' } | Select-Object -First 1
-        if (!$adapter) { throw 'Physical adapter unavailable' }
-        $route = Get-NetRoute -InterfaceIndex $adapter.ifIndex -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' |
-            Where-Object { $_.NextHop -ne '0.0.0.0' } |
-            Sort-Object { $_.RouteMetric + $_.InterfaceMetric } |
-            Select-Object -First 1
-        if (!$route) { throw 'Default route unavailable' }
-        $message = "공유기의 WOL 메뉴에서 이 PC의 유선 MAC 주소를 등록하세요.`r`n`r`n" +
-            "$($adapter.InterfaceDescription)`r`n$($adapter.MacAddress)`r`n`r`n" +
-            '공유기가 표시하는 WOL 전용 외부 접속 주소를 Android Pulse 설정에 저장하세요. 공유기 관리 화면을 열까요?'
-        $choice = [Windows.Forms.MessageBox]::Show($form, $message, 'Pulse', 'YesNo')
-        if ($choice -eq [Windows.Forms.DialogResult]::Yes) {
-            $gateway = [System.Net.IPAddress]::Parse($route.NextHop)
-            Start-Process -FilePath "http://$gateway/"
-        }
-    } catch {
-        [void][Windows.Forms.MessageBox]::Show($form, '기본 네트워크를 확인할 수 없습니다.', 'Pulse')
-    }
-})
-$form.Controls.Add($wolButton)
-
 $promptButton = New-Object Windows.Forms.Button
 $promptButton.Text = 'WOL 프롬프트 보기'
-$promptButton.SetBounds(206, 242, 170, 36)
+$promptButton.SetBounds(24, 242, 170, 36)
 $promptButton.FlatStyle = 'Flat'
 $promptButton.BackColor = $mint
 $promptButton.ForeColor = $form.BackColor
