@@ -21,6 +21,7 @@ public class Main extends Activity {
     private static final int TEXT = 0xfff1f5fa, SECONDARY = 0xffa9b8ca, MINT = 0xff72e5bc;
     private static final String ROUTER_WAKE_URL = "routerWakeUrl";
     private static final String ROUTER_WAKE_OPENED = "routerWakeOpened";
+    private static final String RELAY_WAKE_ONLY = "relayWakeOnly";
     private static final ExecutorService pairingIo = Executors.newSingleThreadExecutor();
     private TextView status, feedback, relayStatus, settingsFeedback;
     private Button sleep;
@@ -201,6 +202,16 @@ public class Main extends Activity {
         label("연결", 15, SECONDARY);
         relayStatus = label("", 15, SECONDARY);
         renderRelay();
+        Switch relayWake = new Switch(this);
+        relayWake.setText("집 중계기로만 깨우기");
+        relayWake.setTextColor(TEXT);
+        relayWake.setTextSize(16);
+        relayWake.setPadding(dp(16), 0, dp(16), 0);
+        relayWake.setBackground(shape(SURFACE, 16));
+        relayWake.setChecked(prefs.getBoolean(RELAY_WAKE_ONLY, false));
+        relayWake.setOnCheckedChangeListener((view, checked) ->
+            prefs.edit().putBoolean(RELAY_WAKE_ONLY, checked).apply());
+        panel.addView(relayWake, new LinearLayout.LayoutParams(-1, dp(60)));
         button(prefs.contains(ROUTER_WAKE_URL) ? "공유기 깨우기 주소 수정" : "공유기 깨우기 주소 등록",
             SURFACE, TEXT, this::editRouterWake);
         if (prefs.contains(ROUTER_WAKE_URL)) {
@@ -221,7 +232,7 @@ public class Main extends Activity {
                 showSettings();
             } else {
                 new AlertDialog.Builder(this).setTitle("집에 둘 기기인가요?")
-                    .setMessage("PC와 같은 집 Wi-Fi에 연결해 두면 다른 휴대폰에서 PC를 깨울 수 있어요.")
+                    .setMessage("공기계를 PC와 같은 공유기의 Wi-Fi에 연결해 두세요. 조작할 휴대폰에서 집 중계기 온라인이 표시되면 전원 버튼으로 PC를 깨울 수 있어요.")
                     .setNegativeButton("취소", null).setPositiveButton("사용", (d,i) -> {
                         prefs.edit().putBoolean("homeRelay", true).apply();
                         startForegroundService(new Intent(this, Relay.class));
@@ -485,6 +496,7 @@ public class Main extends Activity {
         int version = commandVersion;
         String key = prefs.getString("key", "");
         String routerWake = prefs.getString(ROUTER_WAKE_URL, "");
+        boolean relayOnly = prefs.getBoolean(RELAY_WAKE_ONLY, false);
         io.execute(() -> {
             String result;
             boolean connectedRelay = false;
@@ -503,6 +515,7 @@ public class Main extends Activity {
                             result = Cloud.send(key, "wake");
                         }
                         else if (result.equals("unpaired")) result = "error";
+                        else if (relayOnly) result = "relayOffline";
                         else {
                             String ssid = HomeWifi.current(this);
                             boolean home = ssid != null && HomeWifi.saved(prefs).contains(ssid);
@@ -553,8 +566,12 @@ public class Main extends Activity {
                         setFeedback("PC 상태를 확인하는 중이에요.");
                     } else {
                         pcState.failed();
-                        setFeedback("noWifi".equals(value) ? "설정에서 공유기 WOL 주소를 등록하거나 집 중계기를 연결하세요."
-                            : "요청에 실패했어요. PC 연결을 확인해 주세요.");
+                        if ("relayOffline".equals(value)) {
+                            setFeedback("집 중계기가 오프라인이에요. 공기계의 집 Wi-Fi와 Pulse 중계기 알림을 확인하세요.");
+                        } else {
+                            setFeedback("noWifi".equals(value) ? "설정에서 공유기 WOL 주소를 등록하거나 집 중계기를 연결하세요."
+                                : "요청에 실패했어요. PC 연결을 확인해 주세요.");
+                        }
                     }
                 }
                 renderPowerState();

@@ -9,7 +9,7 @@ New-Item -ItemType Directory -Force $keys | Out-Null
 $path = Join-Path $env:TEMP ([guid]::NewGuid())
 New-Item -ItemType Directory "$path\classes" -Force | Out-Null
 Copy-Item -LiteralPath $PSScriptRoot -Destination "$path\src" -Recurse
-$apk = "$keys\Pulse - 2.7.1.apk"
+$apk = "$keys\Pulse - 2.8.0.apk"
 $env:PULSE_STORE = if (Test-Path "$keys\password") {
     [Net.NetworkCredential]::new('',(Get-Content "$keys\password" | ConvertTo-SecureString)).Password
 } else {

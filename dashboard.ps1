@@ -31,6 +31,19 @@ $connection = Add-Label '상태 확인 중' 77 34 16 $mint
 $reported = Add-Label '' 115 25 10 $muted
 $request = Add-Label '' 161 28 12 $white
 $event = Add-Label '' 199 28 12 $white
+
+function Open-PulseWindow($button, $mode, $errorMessage) {
+    try {
+        $directory = $env:PULSE_SETUP_DIRECTORY
+        $entry = Join-Path $directory 'setup_windows.py'
+        $runtime = Join-Path $directory 'runtime/pythonw.exe'
+        $button.Tag = Start-Process -FilePath $runtime -ArgumentList ('"' + $entry + '" ' + $mode) -WorkingDirectory $directory -WindowStyle Hidden -PassThru
+        $button.Enabled = $false
+    } catch {
+        [void][Windows.Forms.MessageBox]::Show($form, $errorMessage, 'Pulse')
+    }
+}
+
 $qrButton = New-Object Windows.Forms.Button
 $qrButton.Text = '앱 연결 QR'
 $qrButton.SetBounds(416, 24, 120, 36)
@@ -39,15 +52,7 @@ $qrButton.FlatStyle = 'Flat'
 $qrButton.BackColor = $mint
 $qrButton.ForeColor = $form.BackColor
 $qrButton.Add_Click({
-    try {
-        $directory = $env:PULSE_SETUP_DIRECTORY
-        $entry = Join-Path $directory 'setup_windows.py'
-        $runtime = Join-Path $directory 'runtime/pythonw.exe'
-        $script:qrProcess = Start-Process -FilePath $runtime -ArgumentList ('"' + $entry + '" --reconnect-qr') -WorkingDirectory $directory -WindowStyle Hidden -PassThru
-        $qrButton.Enabled = $false
-    } catch {
-        [void][Windows.Forms.MessageBox]::Show($form, 'QR 화면을 열지 못했습니다. Pulse를 다시 실행해 주세요.', 'Pulse')
-    }
+    Open-PulseWindow $qrButton '--reconnect-qr' 'QR 화면을 열지 못했습니다. Pulse를 다시 실행해 주세요.'
 })
 $form.Controls.Add($qrButton)
 
@@ -80,6 +85,17 @@ $wolButton.Add_Click({
     }
 })
 $form.Controls.Add($wolButton)
+
+$promptButton = New-Object Windows.Forms.Button
+$promptButton.Text = 'WOL 프롬프트 보기'
+$promptButton.SetBounds(206, 242, 170, 36)
+$promptButton.FlatStyle = 'Flat'
+$promptButton.BackColor = $mint
+$promptButton.ForeColor = $form.BackColor
+$promptButton.Add_Click({
+    Open-PulseWindow $promptButton '--wol-prompt' 'WOL 프롬프트를 열지 못했습니다. Pulse를 다시 실행해 주세요.'
+})
+$form.Controls.Add($promptButton)
 
 function Format-Time($seconds) {
     if (!$seconds) { return '' }
@@ -132,10 +148,12 @@ $timer = New-Object Windows.Forms.Timer
 $timer.Interval = 2000
 $timer.Add_Tick({
     Refresh-Status
-    if ($script:qrProcess -and $script:qrProcess.HasExited) {
-        $script:qrProcess.Dispose()
-        $script:qrProcess = $null
-        $qrButton.Enabled = $true
+    foreach ($button in @($qrButton, $promptButton)) {
+        if ($button.Tag -and $button.Tag.HasExited) {
+            $button.Tag.Dispose()
+            $button.Tag = $null
+            $button.Enabled = $true
+        }
     }
 })
 Refresh-Status

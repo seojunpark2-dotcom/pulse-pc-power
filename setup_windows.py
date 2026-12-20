@@ -20,7 +20,8 @@ WOL_PROMPT = """이 Windows PC에서 Pulse의 Wake-on-LAN을 설정해 줘.
 먼저 실제 유선 이더넷 랜카드와 매직 패킷 설정, Windows의 깨우기 허용 상태를 읽어서 결과를 알려줘. 여러 랜카드가 있으면 어떤 장치를 설정할지 확인해 줘.
 Windows에서 지원하고 변경이 필요한 경우에만 해당 유선 랜카드의 Wake on Magic Packet 및 깨우기 허용을 설정해 줘. 관리자 권한, 랜카드 재시작 또는 Windows 재시작으로 연결이 끊길 수 있으면 실행 전에 알려줘. 적용 후 설정을 다시 읽어 결과를 확인해 줘.
 공유기 포트, 방화벽, BIOS는 자동으로 변경하지 말아 줘. Windows 설정과 같은 집 네트워크를 확인했는데도 깨우기에 실패하면 이 PC 모델에 맞는 BIOS/UEFI의 Wake on LAN 또는 Power On By PCI-E 확인 방법을 안내해 줘.
-집 Wi-Fi에서 절전 해제와 완전 종료 후 켜기를 별도로 시험할 순서를 알려줘. 실제 작업을 저장하고 물리 전원 버튼으로 복구할 수 있다고 내가 확인하기 전에는 PC를 잠재우거나 끄지 말아 줘. Windows 설정이 켜져 있는 것과 실제로 PC가 깨어난 결과를 구분해 줘."""
+집 Wi-Fi에서 절전 해제와 완전 종료 후 켜기를 별도로 시험할 순서를 알려줘. 실제 작업을 저장하고 물리 전원 버튼으로 복구할 수 있다고 내가 확인하기 전에는 PC를 잠재우거나 끄지 말아 줘. Windows 설정이 켜져 있는 것과 실제로 PC가 깨어난 결과를 구분해 줘.
+외부에서 깨울 때는 Windows Pulse 상태 창에서 앱 연결 QR을 열고 집 공기계에 같은 PC를 등록한 뒤, 공기계에서 이 기기를 집 중계기로 사용을 켜도록 안내해 줘."""
 
 
 def powershell(script, data=""):
@@ -106,7 +107,7 @@ $form.Dispose()
     return result
 
 
-def show_wol_prompt():
+def show_wol_prompt(reopened=False):
     powershell("""$ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms
 $form = New-Object Windows.Forms.Form
@@ -123,7 +124,8 @@ $prompt.SetBounds(16,56,648,355)
 $prompt.Multiline = $true
 $prompt.ReadOnly = $true
 $prompt.ScrollBars = 'Vertical'
-$prompt.Text = ([System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd())))
+$payload = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd())) | ConvertFrom-Json
+$prompt.Text = $payload.prompt
 $form.Controls.Add($prompt)
 $copy = New-Object Windows.Forms.Button
 $copy.SetBounds(16,426,210,34)
@@ -135,11 +137,11 @@ $copy.Add_Click({
 $form.Controls.Add($copy)
 $done = New-Object Windows.Forms.Button
 $done.SetBounds(464,426,200,34)
-$done.Text = '다음 · PC 상태 보기'
+$done.Text = if ($payload.reopened) { '닫기' } else { '다음 · PC 상태 보기' }
 $done.DialogResult = 'OK'
 $form.Controls.Add($done)
 try { [void]$form.ShowDialog() } finally { $form.Dispose() }
-""", base64.b64encode(WOL_PROMPT.encode("utf-8")).decode("ascii"))
+""", base64.b64encode(json.dumps({"prompt": WOL_PROMPT, "reopened": reopened}).encode("utf-8")).decode("ascii"))
 
 
 def show_status():
@@ -244,6 +246,9 @@ def reconnect_qr():
 
 if __name__ == "__main__":
     try:
+        if "--wol-prompt" in sys.argv:
+            show_wol_prompt(reopened=True)
+            sys.exit(0)
         if "--reconnect-qr" in sys.argv:
             reconnect_qr()
             sys.exit(0)

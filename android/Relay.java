@@ -18,7 +18,7 @@ public class Relay extends Service {
         startForeground(7, new Notification.Builder(this, "relay").setSmallIcon(R.drawable.icon)
             .setContentTitle("Pulse · 집 중계기 실행 중").setContentText("탭하여 연결 확인")
             .setContentIntent(open).setOngoing(true).build());
-        worker.scheduleWithFixedDelay(this::check, 0, 7, TimeUnit.SECONDS);
+        worker.scheduleWithFixedDelay(this::check, 0, 3, TimeUnit.SECONDS);
     }
 
     private void check() {
