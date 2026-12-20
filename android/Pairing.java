@@ -12,10 +12,36 @@ final class Pairing {
     private static final String PREFIX = "pulse-pair:1:";
 
     static byte[] secret(String text) {
-        if (text == null || !text.matches("pulse-pair:1:[A-Za-z0-9_-]{43}")) {
+        if (text == null) throw new IllegalArgumentException("Invalid Pulse QR");
+        int separator = text.indexOf('|');
+        String power = separator < 0 ? text : text.substring(0, separator);
+        if (!power.matches("pulse-pair:1:[A-Za-z0-9_-]{43}")
+                || (separator >= 0 && desktopPart(text) == null)) {
             throw new IllegalArgumentException("Invalid Pulse QR");
         }
-        return Base64.getUrlDecoder().decode(text.substring(PREFIX.length()));
+        return Base64.getUrlDecoder().decode(power.substring(PREFIX.length()));
+    }
+
+    private static String desktopPart(String text) {
+        int separator = text.indexOf('|');
+        if (separator < 0) return null;
+        int tag = text.indexOf('|', separator + 1);
+        if (tag < 0) return null;
+        String code = text.substring(separator + 1, tag);
+        return validDesktopCode(code) && text.substring(tag + 1).matches("[A-Za-z0-9+/]{43}=") ? code : null;
+    }
+
+    static String desktopCode(String text, String key) throws Exception {
+        String code = desktopPart(text);
+        if (code == null) return null;
+        String expected = Wire.sign(key, "pulse-funnel-pair-v1:" + code);
+        byte[] a = expected.getBytes(StandardCharsets.US_ASCII);
+        byte[] b = text.substring(text.lastIndexOf('|') + 1).getBytes(StandardCharsets.US_ASCII);
+        return MessageDigest.isEqual(a, b) ? code : null;
+    }
+
+    static boolean validDesktopCode(String code) {
+        return code != null && code.matches("pulse-funnel:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.ts\\.net:[0-9a-f]{64}");
     }
 
     static String claim(byte[] secret) throws Exception {

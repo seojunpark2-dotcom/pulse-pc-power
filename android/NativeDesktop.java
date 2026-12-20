@@ -27,7 +27,7 @@ public class NativeDesktop extends Activity {
     private volatile boolean stopped;
 
     static boolean validCode(String code) {
-        return code != null && code.matches("pulse-funnel:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.ts\\.net:[0-9a-f]{64}");
+        return Pairing.validDesktopCode(code);
     }
 
     @Override

@@ -100,11 +100,7 @@ public class Scan extends Activity implements SurfaceHolder.Callback {
             PlanarYUVLuminanceSource pixels = new PlanarYUVLuminanceSource(
                 frame, width, height, 0, 0, width, height, false);
             text = new QRCodeReader().decode(new BinaryBitmap(new HybridBinarizer(pixels))).getText();
-            if (getIntent().getBooleanExtra("desktop", false)) {
-                if (!NativeDesktop.validCode(text)) return;
-            } else {
-                Pairing.secret(text);
-            }
+            Pairing.secret(text);
         } catch (ReaderException | IllegalArgumentException ignored) {
             return;
         }

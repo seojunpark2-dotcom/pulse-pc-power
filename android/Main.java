@@ -16,7 +16,6 @@ import java.util.concurrent.*;
 public class Main extends Activity {
     private SharedPreferences prefs;
     private static final int SCAN_PHONE = 21;
-    private static final int SCAN_DESKTOP = 24;
     private static final int ALLOW_POWER_ALERTS = 22, ALLOW_HOME_WIFI = 23;
     private static final int BACKGROUND = 0xff101722, SURFACE = 0xff1a2533;
     private static final int TEXT = 0xfff1f5fa, SECONDARY = 0xffa9b8ca, MINT = 0xff72e5bc;
@@ -162,9 +161,9 @@ public class Main extends Activity {
     private void openRemoteDesktop() {
         if (!NativeDesktop.validCode(prefs.getString(NativeDesktop.PREF, ""))) {
             new AlertDialog.Builder(this).setTitle("원격 조종 등록")
-                .setMessage("Windows Pulse에서 원격 조종 허용을 누른 뒤 QR을 스캔하세요.")
+                .setMessage("Windows Pulse의 앱 연결 QR을 스캔하면 전원 제어와 원격 조종이 함께 등록됩니다.")
                 .setNegativeButton("취소", null)
-                .setPositiveButton("QR 스캔", (d, i) -> scan(SCAN_DESKTOP)).show();
+                .setPositiveButton("앱 연결 QR 스캔", (d, i) -> scan(SCAN_PHONE)).show();
             return;
         }
         startActivity(new Intent(this, NativeDesktop.class));
@@ -201,7 +200,7 @@ public class Main extends Activity {
         settingsOpen = true;
         page();
         header("설정", "돌아가기", this::showControls);
-        button("원격 조종 QR 다시 등록", SURFACE, TEXT, () -> scan(SCAN_DESKTOP));
+        button("앱 연결 QR 다시 스캔", SURFACE, TEXT, () -> scan(SCAN_PHONE));
         label("알림", 15, SECONDARY);
         alerts = new Switch(this);
         alerts.setText("PC 켜짐 · 절전 해제");
@@ -299,35 +298,46 @@ public class Main extends Activity {
     }
 
     private void scan(int role) {
-        if (!pending) startActivityForResult(new Intent(this, Scan.class).putExtra("desktop", role == SCAN_DESKTOP), role);
+        if (!pending) startActivityForResult(new Intent(this, Scan.class), role);
     }
 
     @Override protected void onActivityResult(int role, int result, Intent data) {
         super.onActivityResult(role, result, data);
-        if (role == SCAN_DESKTOP && result == RESULT_OK && data != null) {
-            String code = data.getStringExtra("qr");
-            if (NativeDesktop.validCode(code)) {
-                prefs.edit().putString(NativeDesktop.PREF, code).apply();
-                openRemoteDesktop();
-            }
-            return;
-        }
         if (result != RESULT_OK || data == null || pending || role != SCAN_PHONE) return;
         byte[] invite;
+        String qr = data.getStringExtra("qr");
         try {
-            invite = Pairing.secret(data.getStringExtra("qr"));
+            invite = Pairing.secret(qr);
         } catch (IllegalArgumentException error) {
-            feedback.setText("Windows용 Pulse에서 표시한 QR을 스캔하세요.");
+            Toast.makeText(this, "Windows용 Pulse에서 표시한 앱 연결 QR을 스캔하세요.", Toast.LENGTH_SHORT).show();
             return;
         }
         pending = true;
-        feedback.setText("QR 연결 확인 중…");
+        Toast.makeText(this, "QR 연결 확인 중…", Toast.LENGTH_SHORT).show();
         pairingIo.execute(() -> {
             String error = "QR이 만료됐거나 이미 사용됐어요. PC에서 새 QR을 열어 주세요.";
             try {
                 String key = Pairing.claim(invite);
                 if (key != null) {
-                    paired(key);
+                    String desktop = Pairing.desktopCode(qr, key);
+                    String existing = prefs.getString("key", null);
+                    runOnUiThread(() -> {
+                        pending = false;
+                        if (isDestroyed()) return;
+                        if (existing != null && !existing.equals(key)) {
+                            Toast.makeText(this, "다른 PC를 연결하려면 기존 PC 연결을 먼저 해제하세요.", Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        SharedPreferences.Editor editor = prefs.edit();
+                        if (desktop != null) editor.putString(NativeDesktop.PREF, desktop);
+                        if (existing == null) editor.putBoolean("homeRelay", false).putString("key", key);
+                        editor.apply();
+                        if (existing != null) {
+                            Toast.makeText(this, desktop != null ? "원격 조종을 등록했습니다."
+                                : "전원 제어 QR입니다. PC의 Tailscale 상태를 확인하세요.", Toast.LENGTH_LONG).show();
+                            showControls();
+                        }
+                    });
                     return;
                 }
             } catch (Exception e) {
@@ -336,16 +346,9 @@ public class Main extends Activity {
             String message = error;
             runOnUiThread(() -> {
                 pending = false;
-                if (!isDestroyed()) feedback.setText(message);
+                if (!isDestroyed()) Toast.makeText(this, message, Toast.LENGTH_LONG).show();
             });
         });
-    }
-
-    private void paired(String key) {
-        synchronized (prefs) {
-            if (prefs.contains("key")) return;
-            prefs.edit().putString("key", key).putBoolean("homeRelay", false).apply();
-        }
     }
 
     private void registerHomeWifi() {

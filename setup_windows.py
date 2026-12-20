@@ -14,7 +14,7 @@ from companion import ROOT, credentials
 from cloud import PUBLISHABLE, RPC_ROOT, sign
 from pairing import confirmed, publish
 
-PACKAGE = ROOT / "windows-3.2.0"
+PACKAGE = ROOT / "windows-3.2.1"
 
 WOL_PROMPT = """이 Windows PC에서 Pulse의 Wake-on-LAN을 설정해 줘.
 먼저 실제 유선 이더넷 랜카드와 매직 패킷 설정, Windows의 깨우기 허용 상태를 읽어서 결과를 알려줘. 여러 랜카드가 있으면 어떤 장치를 설정할지 확인해 줘.
@@ -41,13 +41,29 @@ def provision(reset=False):
     temporary.replace(ROOT / "secret")
 
 
-def show_qr(key, reconnect=False, desktop_code=None):
+def show_qr(key, reconnect=False):
     import qrcode
 
+    code = publish(key)
+    desktop_status = ROOT / "desktop-funnel-status"
+    desktop_setup = False
+    try:
+        from desktop_host import authorize, desktop_dns
+        host = desktop_dns()
+        proof = authorize(ROOT, rotate=False)
+        desktop = f"pulse-funnel:{host}:{proof}"
+        code += f"|{desktop}|{sign(key, 'pulse-funnel-pair-v1:' + desktop)}"
+        desktop_status.write_text("원격 조종 연결을 준비하는 중입니다.", encoding="utf-8")
+        subprocess.Popen([sys.executable, __file__, "--prepare-funnel"],
+                         creationflags=subprocess.CREATE_NO_WINDOW)
+        desktop_setup = True
+    except (OSError, RuntimeError, ValueError):
+        pass
     qr = qrcode.QRCode(box_size=1, border=4)
-    qr.add_data(desktop_code if desktop_code else publish(key))
+    qr.add_data(code)
     matrix = "\n".join("".join("1" if cell else "0" for cell in row) for row in qr.get_matrix())
-    payload = {"matrix": matrix, "reconnect": reconnect, "desktop": bool(desktop_code)}
+    payload = {"matrix": matrix, "reconnect": reconnect, "desktop": desktop_setup,
+               "desktopStatus": str(desktop_status)}
     if not reconnect:
         payload.update(url=RPC_ROOT + "pulse_pair_status", api=PUBLISHABLE, mailbox=sign(key, "pulse-v2"))
     result = powershell("""$ErrorActionPreference='Stop'
@@ -58,7 +74,7 @@ $rows = $inputData.matrix.Split("`n")
 $scale = 8
 $side = [int]($rows.Length * $scale)
 $form = New-Object Windows.Forms.Form
-$form.Text = if ($inputData.desktop) { 'Pulse · 원격 조종 등록' } else { 'Pulse · PC 연결' }
+$form.Text = 'Pulse · 앱 연결 QR'
 $form.StartPosition = 'CenterScreen'
 $form.ClientSize = [Drawing.Size]::new($side+32,$side+90)
 $form.FormBorderStyle = 'FixedDialog'
@@ -79,10 +95,8 @@ $graphics.Dispose()
 $form.Controls.Add($picture)
 $label = New-Object Windows.Forms.Label
 $label.Text = if ($inputData.desktop) {
-    '휴대폰 Pulse에서 원격 조종을 눌러 QR을 스캔하세요.'
-} elseif ($inputData.reconnect) {
-    '휴대폰 Pulse에서 QR을 스캔하세요. 앱에 PC가 표시되면 이 창을 닫으세요.'
-} else { '휴대폰 Pulse에서 QR을 스캔하세요. 연결이 확인되면 자동으로 다음 화면이 열립니다.' }
+    '휴대폰 Pulse에서 앱 연결 QR을 스캔하세요. 원격 조종도 함께 등록됩니다.'
+} else { '휴대폰 Pulse에서 QR을 스캔하세요. 원격 조종을 등록하려면 PC에서 Tailscale에 로그인하세요.' }
 $label.SetBounds(16,$side+24,$side,48)
 $form.Controls.Add($label)
 $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -90,6 +104,10 @@ $body = @{mailbox=$inputData.mailbox} | ConvertTo-Json -Compress
 $timer = New-Object Windows.Forms.Timer
 $timer.Interval = 2500
 $timer.Add_Tick({
+    if ($inputData.desktop -and (Test-Path -LiteralPath $inputData.desktopStatus)) {
+        $status = Get-Content -LiteralPath $inputData.desktopStatus -Raw -Encoding UTF8
+        if ($status) { $label.Text = $status }
+    }
     if (!$inputData.reconnect) {
         try {
             $reply = Invoke-RestMethod -Uri $inputData.url -Method Post -Headers @{apikey=$inputData.api} -ContentType 'application/json' -Body $body -TimeoutSec 3
@@ -251,14 +269,30 @@ def reconnect_qr():
 
 if __name__ == "__main__":
     try:
-        if "--desktop-qr" in sys.argv:
-            from desktop_host import authorize, funnel_host
+        if "--desktop-worker" in sys.argv:
+            from desktop_host import run
+            import threading
+            run(ROOT, threading.Event())
+            sys.exit(0)
+        if "--prepare-funnel" in sys.argv:
+            from desktop_host import check_origin, funnel_host
             try:
-                host = funnel_host()
-                proof = authorize(ROOT)
-                show_qr(None, reconnect=True, desktop_code=f"pulse-funnel:{host}:{proof}")
+                try:
+                    check_origin()
+                except RuntimeError:
+                    subprocess.Popen([sys.executable, __file__, "--desktop-worker"],
+                                     creationflags=subprocess.CREATE_NO_WINDOW)
+                    for _ in range(5):
+                        try:
+                            check_origin()
+                            break
+                        except RuntimeError:
+                            time.sleep(0.4)
+                funnel_host()
+                message = "앱 연결 QR을 한 번 스캔하면 전원 제어와 원격 조종이 함께 등록됩니다."
             except (OSError, ValueError, RuntimeError) as error:
-                ctypes.windll.user32.MessageBoxW(None, str(error), "Pulse · 원격 조종", 48)
+                message = "앱 연결 QR은 스캔할 수 있습니다. 원격 조종: " + str(error)
+            (ROOT / "desktop-funnel-status").write_text(message, encoding="utf-8")
             sys.exit(0)
         if "--wol-prompt" in sys.argv:
             show_wol_prompt(reopened=True)

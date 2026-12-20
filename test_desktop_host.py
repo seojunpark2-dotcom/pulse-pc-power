@@ -10,6 +10,14 @@ from desktop_host import DesktopServer, authorize
 
 
 class TestDesktopTransport(unittest.TestCase):
+    def test_opening_another_pairing_qr_preserves_desktop_access(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first = authorize(root, rotate=False)
+            self.assertEqual(authorize(root, rotate=False), first)
+            (root / "desktop-funnel-key").unlink()
+            self.assertNotEqual(authorize(root, rotate=False), first)
+
     def test_funnel_routes_require_current_qr_and_unlocked_desktop(self):
         class Desktop:
             locked = False

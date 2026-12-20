@@ -21,21 +21,28 @@ PROOF = re.compile(r"[0-9a-f]{64}")
 DNS = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.ts\.net")
 
 
-def authorize(root):
-    proof = secrets.token_hex(32)
+def authorize(root, *, rotate=True):
     enabled = root / "desktop-funnel-key"
+    if not rotate:
+        try:
+            existing = enabled.read_text(encoding="ascii")
+            if PROOF.fullmatch(existing):
+                return existing
+        except (OSError, UnicodeError):
+            pass
+    proof = secrets.token_hex(32)
     temporary = enabled.with_suffix(".new")
     temporary.write_text(proof, encoding="ascii")
     temporary.replace(enabled)
     return proof
 
 
-def tailscale(*args):
+def tailscale(*args, timeout=30):
     executable = shutil.which("tailscale") or str(
         Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Tailscale" / "tailscale.exe")
     try:
         result = subprocess.run([executable, *args], capture_output=True, encoding="utf-8",
-                                errors="replace", timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
+                                errors="replace", timeout=timeout, creationflags=subprocess.CREATE_NO_WINDOW)
     except FileNotFoundError as error:
         raise RuntimeError("Windows에 Tailscale을 설치하고 로그인하세요.") from error
     except subprocess.TimeoutExpired as error:
@@ -45,17 +52,26 @@ def tailscale(*args):
     return result.stdout
 
 
-def funnel_host():
+def check_origin():
     try:
         with urlopen(ORIGIN + "/pulse-desktop/health", timeout=2) as response:
             if response.read(64) != b"pulse-funnel-v1":
                 raise OSError("Unexpected local service")
     except OSError as error:
         raise RuntimeError("Windows용 Pulse를 시작한 뒤 다시 시도하세요.") from error
-    status = json.loads(tailscale("status", "--json"))
+
+
+def desktop_dns():
+    status = json.loads(tailscale("status", "--json", timeout=4))
     host = (status.get("Self") or {}).get("DNSName", "").rstrip(".").lower()
     if status.get("BackendState") != "Running" or not DNS.fullmatch(host):
         raise RuntimeError("Windows에서 Tailscale에 로그인한 뒤 다시 시도하세요.")
+    return host
+
+
+def funnel_host():
+    check_origin()
+    host = desktop_dns()
     rules = json.loads(tailscale("serve", "status", "--json"))
     endpoint = f"{host}:{PUBLIC_PORT}"
     if str(PUBLIC_PORT) in (rules.get("TCP") or {}):

@@ -1,13 +1,8 @@
-# Pulse 3.0.0
+# Pulse
 
-## 바로 다운로드
+**[Pulse 3.2.1 다운로드 · Windows ZIP 및 Android APK](https://github.com/seojunpark2-dotcom/pulse-pc-power/releases/tag/v3.2.1)**
 
-- **[Pulse 3.2.0 테스트 릴리스 · Windows ZIP 및 Android APK](https://github.com/seojunpark2-dotcom/pulse-pc-power/releases/tag/v3.2.0)**
-
-- **[Android 앱 다운로드 (APK)](https://github.com/seojunpark2-dotcom/pulse-pc-power/releases/download/v3.0.0/Pulse.-.3.0.0.apk)**
-- **[Windows PC 프로그램 다운로드 (ZIP)](https://github.com/seojunpark2-dotcom/pulse-pc-power/releases/download/v3.0.0/Pulse-Windows-3.0.0.zip)**
-
-GitHub 로그인 없이 받을 수 있습니다. [최신 릴리스와 변경 내역](https://github.com/seojunpark2-dotcom/pulse-pc-power/releases/latest)
+3.2.1은 앱 연결 QR 한 번으로 전원 제어와 원격 조종을 등록하는 테스트 릴리스입니다.
 
 ## Windows 잠금 화면에서 종료
 
@@ -31,8 +26,8 @@ Android **설정 → PC 켜짐 · 절전 해제**를 켜고 알림을 허용하�
 
 ### Android 휴대폰·태블릿
 
-1. 집 PC에서 Tailscale에 한 번 로그인하고 Windows용 Pulse를 실행합니다. Pulse 상태 창에서 **원격 조종 허용 · QR**을 엽니다. Tailscale에서 Funnel 활성화를 요청하면 PC에서 승인한 뒤 QR 버튼을 다시 누릅니다.
-2. PC 전원 연결을 마친 Android Pulse에서 **내 PC → 원격 조종 → QR 스캔**을 눌러 원격 조종 권한을 등록합니다. 새 원격 조종 QR을 열면 이전 등록을 교체합니다.
+1. 집 PC에서 Tailscale에 한 번 로그인하고 Windows용 Pulse를 실행합니다. Pulse 상태 창에서 **앱 연결 QR**을 엽니다. Tailscale에서 Funnel 활성화를 요청하면 PC에서 승인합니다.
+2. Android Pulse의 **PC 연결 · QR 스캔**으로 한 번 등록하면 전원 제어와 원격 조종을 함께 사용할 수 있습니다. 기존 연결은 **설정 → 앱 연결 QR 다시 스캔**으로 원격 조종을 한 번 등록합니다. 이후 **내 PC → 원격 조종**을 바로 누릅니다.
 3. PC 화면에서 탭으로 클릭하고, 누른 채 움직여 드래그하고, 두 손가락으로 스크롤합니다. 화면 하단에 입력한 글은 **보내기**로 PC에 전달합니다. PC 상태 창의 **원격 조종 끄기**로 접속을 해제할 수 있습니다.
 
 Android 기기에는 Pulse만 설치하면 됩니다. Windows Pulse는 Tailscale Funnel의 HTTPS 8443을 사용하고, QR을 통해 발급한 권한으로 화면 및 입력 요청을 확인합니다. 실제 외부 접속은 휴대폰 Wi-Fi를 끈 상태에서 확인하세요. [Tailscale 설정 안내](docs/pulse-desktop-deployment.md)
