@@ -14,7 +14,7 @@ from companion import ROOT, credentials
 from cloud import PUBLISHABLE, RPC_ROOT, sign
 from pairing import confirmed, publish
 
-PACKAGE = ROOT / "windows-2.5.0"
+PACKAGE = ROOT / "windows-3.2.0"
 
 WOL_PROMPT = """이 Windows PC에서 Pulse의 Wake-on-LAN을 설정해 줘.
 먼저 실제 유선 이더넷 랜카드와 매직 패킷 설정, Windows의 깨우기 허용 상태를 읽어서 결과를 알려줘. 여러 랜카드가 있으면 어떤 장치를 설정할지 확인해 줘.
@@ -41,13 +41,13 @@ def provision(reset=False):
     temporary.replace(ROOT / "secret")
 
 
-def show_qr(key, reconnect=False):
+def show_qr(key, reconnect=False, desktop_code=None):
     import qrcode
 
     qr = qrcode.QRCode(box_size=1, border=4)
-    qr.add_data(publish(key))
+    qr.add_data(desktop_code if desktop_code else publish(key))
     matrix = "\n".join("".join("1" if cell else "0" for cell in row) for row in qr.get_matrix())
-    payload = {"matrix": matrix, "reconnect": reconnect}
+    payload = {"matrix": matrix, "reconnect": reconnect, "desktop": bool(desktop_code)}
     if not reconnect:
         payload.update(url=RPC_ROOT + "pulse_pair_status", api=PUBLISHABLE, mailbox=sign(key, "pulse-v2"))
     result = powershell("""$ErrorActionPreference='Stop'
@@ -58,7 +58,7 @@ $rows = $inputData.matrix.Split("`n")
 $scale = 8
 $side = [int]($rows.Length * $scale)
 $form = New-Object Windows.Forms.Form
-$form.Text = 'Pulse · PC 연결'
+$form.Text = if ($inputData.desktop) { 'Pulse · 원격 조종 등록' } else { 'Pulse · PC 연결' }
 $form.StartPosition = 'CenterScreen'
 $form.ClientSize = [Drawing.Size]::new($side+32,$side+90)
 $form.FormBorderStyle = 'FixedDialog'
@@ -78,7 +78,9 @@ for ($y=0; $y -lt $rows.Length; $y++) {
 $graphics.Dispose()
 $form.Controls.Add($picture)
 $label = New-Object Windows.Forms.Label
-$label.Text = if ($inputData.reconnect) {
+$label.Text = if ($inputData.desktop) {
+    '휴대폰 Pulse에서 원격 조종을 눌러 QR을 스캔하세요.'
+} elseif ($inputData.reconnect) {
     '휴대폰 Pulse에서 QR을 스캔하세요. 앱에 PC가 표시되면 이 창을 닫으세요.'
 } else { '휴대폰 Pulse에서 QR을 스캔하세요. 연결이 확인되면 자동으로 다음 화면이 열립니다.' }
 $label.SetBounds(16,$side+24,$side,48)
@@ -174,10 +176,13 @@ def install(reset=False):
     package = PACKAGE
     package.mkdir(exist_ok=True)
     exe = package / "runtime/pythonw.exe"
-    if not exe.exists():
+    if not exe.exists() or not (package / "runtime/Lib/site-packages/PIL").is_dir():
         shutil.copytree(src / "runtime", package / "runtime", dirs_exist_ok=True)
-    for item in ("companion.py", "cloud.py", "pairing.py", "setup_windows.py", "dashboard.ps1", "wol.ps1"):
+    for item in ("companion.py", "cloud.py", "pairing.py", "setup_windows.py", "dashboard.ps1", "wol.ps1", "desktop_host.py"):
         shutil.copy2(src / item, package / item)
+    if reset:
+        (ROOT / "desktop-enabled").unlink(missing_ok=True)
+        (ROOT / "desktop-funnel-key").unlink(missing_ok=True)
     provision(reset)
     key = credentials()
     powershell("""$ErrorActionPreference='Stop'
@@ -246,6 +251,15 @@ def reconnect_qr():
 
 if __name__ == "__main__":
     try:
+        if "--desktop-qr" in sys.argv:
+            from desktop_host import authorize, funnel_host
+            try:
+                host = funnel_host()
+                proof = authorize(ROOT)
+                show_qr(None, reconnect=True, desktop_code=f"pulse-funnel:{host}:{proof}")
+            except (OSError, ValueError, RuntimeError) as error:
+                ctypes.windll.user32.MessageBoxW(None, str(error), "Pulse · 원격 조종", 48)
+            sys.exit(0)
         if "--wol-prompt" in sys.argv:
             show_wol_prompt(reopened=True)
             sys.exit(0)

@@ -1,0 +1,68 @@
+import json
+from pathlib import Path
+import tempfile
+import threading
+import unittest
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+from desktop_host import DesktopServer, authorize
+
+
+class TestDesktopTransport(unittest.TestCase):
+    def test_funnel_routes_require_current_qr_and_unlocked_desktop(self):
+        class Desktop:
+            locked = False
+
+            def __init__(self):
+                self.events = []
+
+            def unlocked(self):
+                return not self.locked
+
+            def release(self):
+                pass
+
+            def input(self, event):
+                self.events.append(event)
+
+        class Frame:
+            def thumbnail(self, size):
+                pass
+
+            def save(self, output, **options):
+                output.write(b"test-jpeg")
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            original = authorize(root)
+            desktop = Desktop()
+            with DesktopServer(root, threading.Event(), desktop, Frame, ("127.0.0.1", 0)) as server:
+                worker = threading.Thread(target=server.serve_forever)
+                worker.start()
+                try:
+                    url = f"http://127.0.0.1:{server.server_port}/pulse-desktop/"
+
+                    def request(route, token=None, events=None):
+                        headers = {"Authorization": f"Bearer {token}"} if token else {}
+                        data = json.dumps(events).encode("utf-8") if events is not None else None
+                        try:
+                            with urlopen(Request(url + route, data, headers), timeout=3) as response:
+                                return response.status, response.read()
+                        except HTTPError as error:
+                            error.close()
+                            return error.code, b""
+
+                    self.assertEqual(request("frame"), (401, b""))
+                    self.assertEqual(request("frame", original), (200, b"test-jpeg"))
+                    tap = [{"type": "down", "x": .5, "y": .5}, {"type": "up", "x": .5, "y": .5}]
+                    self.assertEqual(request("input", original, tap), (204, b""))
+                    self.assertEqual(desktop.events, tap)
+                    replacement = authorize(root)
+                    self.assertEqual(request("input", original, tap), (401, b""))
+                    desktop.locked = True
+                    self.assertEqual(request("input", replacement, tap), (423, b""))
+                    self.assertEqual(desktop.events, tap)
+                finally:
+                    server.shutdown()
+                    worker.join()

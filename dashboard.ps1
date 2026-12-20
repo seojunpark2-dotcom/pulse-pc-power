@@ -67,12 +67,35 @@ $promptButton.Add_Click({
 })
 $form.Controls.Add($promptButton)
 
+$desktopButton = New-Object Windows.Forms.Button
+$desktopButton.Text = '원격 조종 허용 · QR'
+$desktopButton.SetBounds(205, 242, 160, 36)
+$desktopButton.Add_Click({
+    Open-PulseWindow $desktopButton '--desktop-qr' '원격 조종 등록 화면을 열지 못했습니다.'
+})
+$form.Controls.Add($desktopButton)
+
+$desktopStop = New-Object Windows.Forms.Button
+$desktopStop.Text = '원격 조종 끄기'
+$desktopStop.SetBounds(376, 242, 160, 36)
+$desktopStop.Add_Click({
+    $enabled = Join-Path $root 'desktop-funnel-key'
+    if (Test-Path -LiteralPath $enabled) { Remove-Item -LiteralPath $enabled }
+})
+$form.Controls.Add($desktopStop)
+
 function Format-Time($seconds) {
     if (!$seconds) { return '' }
     return [DateTimeOffset]::FromUnixTimeSeconds([long]$seconds).ToLocalTime().ToString('MM.dd HH:mm:ss')
 }
 
 function Refresh-Status {
+    $desktopStop.Enabled = Test-Path -LiteralPath (Join-Path $root 'desktop-funnel-key')
+    $desktopButton.Enabled = !$desktopButton.Tag -or $desktopButton.Tag.HasExited
+    $marker = Get-Item -LiteralPath (Join-Path $root 'desktop-connected') -ErrorAction SilentlyContinue
+    $desktopStop.Text = if ($marker -and ((Get-Date) - $marker.LastWriteTime).TotalSeconds -lt 8) {
+        '접속 중 · 연결 끊기'
+    } else { '원격 조종 끄기' }
     $snapshot = $null
     try {
         $path = Join-Path $root 'pc-status.json'

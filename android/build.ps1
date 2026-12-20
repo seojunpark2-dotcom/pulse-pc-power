@@ -9,7 +9,7 @@ New-Item -ItemType Directory -Force $keys | Out-Null
 $path = Join-Path $env:TEMP ([guid]::NewGuid())
 New-Item -ItemType Directory "$path\classes" -Force | Out-Null
 Copy-Item -LiteralPath $PSScriptRoot -Destination "$path\src" -Recurse
-$apk = "$keys\Pulse - 3.0.0.apk"
+$apk = "$keys\Pulse - 3.2.0.apk"
 $env:PULSE_STORE = if (Test-Path "$keys\password") {
     [Net.NetworkCredential]::new('',(Get-Content "$keys\password" | ConvertTo-SecureString)).Password
 } else {
@@ -25,6 +25,7 @@ try {
     }
     $licenses = Join-Path $path 'assets/licenses'
     New-Item -ItemType Directory -Force $licenses | Out-Null
+    Copy-Item -LiteralPath "$PSScriptRoot/desktop.html" -Destination "$path/assets/desktop.html"
     $qrLicense = Join-Path $licenses 'zxing.txt'
     Invoke-WebRequest 'https://raw.githubusercontent.com/zxing/zxing/zxing-3.5.3/LICENSE' -OutFile $qrLicense
     if ((Get-FileHash -LiteralPath $qrLicense -Algorithm SHA256).Hash -ne '3F62881F0566227A24B12E5A754CC79F39AAA94883038E95C94812E1F50AF42F') {

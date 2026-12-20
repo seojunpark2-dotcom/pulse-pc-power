@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>Pulse 원격 조종</title>
+<style>
+*{box-sizing:border-box}
+body{height:100dvh;margin:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;background:#101722;color:#f1f5fa;font:16px system-ui}
+header,footer{display:flex;align-items:center;gap:8px;padding:8px}
+button,input{font:inherit;padding:9px;color:inherit;background:#1a2533;border:1px solid #456076;border-radius:8px}
+input{min-width:0;flex:1} #status{flex:1}
+#surface{display:grid;place-items:center;overflow:hidden;touch-action:none;background:#000}
+img{max-width:100%;max-height:100%;object-fit:contain;pointer-events:none}
+</style>
+<header><button id="close">닫기</button><span id="status" role="status">연결 중…</span></header>
+<div id="surface"><img id="desktop" alt=""></div>
+<footer><input id="input" maxlength="128" aria-label="PC 키보드 입력" placeholder="타이핑 후 보내기">
+<button id="send">보내기</button><button id="backspace" aria-label="백스페이스">⌫</button><button id="enter">Enter</button></footer>
+<script>
+'use strict';
+const statusText = document.getElementById('status');
+const desktop = document.getElementById('desktop');
+const surface = document.getElementById('surface');
+const pending = new Map();
+let requestId = 0;
+let closed = false;
+let connected = false;
+
+window.signalResult = (id, message) => {
+  const resolve = pending.get(id);
+  pending.delete(id);
+  if (resolve) resolve(JSON.parse(message));
+};
+
+function request(action, data) {
+  return new Promise((resolve) => {
+    const id = ++requestId;
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      resolve({result:0});
+    }, 10000);
+    pending.set(id, (reply) => {
+      clearTimeout(timer);
+      resolve(reply);
+    });
+    Pulse.request(id, action, data ? JSON.stringify(data) : "");
+  });
+}
+
+const messages = {
+  401:"Windows Pulse에서 원격 조종 QR을 다시 등록하세요.",
+  423:"Windows가 잠겼거나 절전 상태입니다.",
+  503:"PC 화면을 가져오지 못했습니다."
+};
+async function refreshFrames() {
+  while (!closed) {
+    const reply = await request('frame');
+    if (closed) return;
+    if (reply.result === 200) {
+      desktop.src = 'data:image/jpeg;base64,' + reply.image;
+      connected = true;
+      statusText.textContent = '연결됨';
+    } else if (reply.result !== 429) {
+      desktop.removeAttribute('src');
+      connected = false;
+      statusText.textContent = messages[reply.result] || 'PC와 연결할 수 없습니다.';
+      if (reply.result === 401) return;
+    }
+    await new Promise(resolve => setTimeout(resolve, connected ? 130 : 900));
+  }
+}
+
+const inputs = [];
+let sending = false;
+async function flushInput() {
+  if (sending) return;
+  sending = true;
+  while (inputs.length && connected && !closed) {
+    let count = Math.min(inputs.length, 12);
+    while (new TextEncoder().encode(JSON.stringify(inputs.slice(0, count))).length > 4096) count--;
+    const batch = inputs.splice(0, count);
+    const reply = await request('input', batch);
+    if (reply.result !== 204) {
+      const unsent = [...batch, ...inputs].filter(event => event.type === 'text').map(event => event.text).join('');
+      if (unsent && !input.value) input.value = unsent;
+      inputs.length = 0;
+      statusText.textContent = '입력 전송을 확인하지 못했습니다.';
+      break;
+    }
+  }
+  sending = false;
+}
+
+function send(event) {
+  if (!connected || closed) return;
+  const previous = inputs[inputs.length - 1];
+  if (event.type === 'move' && previous?.type === 'move') inputs.pop();
+  if (inputs.length >= 48) {
+    inputs.length = 0;
+    inputs.push({type:'release'});
+    return;
+  }
+  inputs.push(event);
+  void flushInput();
+}
+
+const points = new Map();
+let multi = false;
+let scrollY = 0;
+let dragStart;
+let dragging = false;
+function position(event) {
+  const box = desktop.getBoundingClientRect();
+  return {
+    x: Math.max(0, Math.min(1, (event.clientX - box.left) / box.width)),
+    y: Math.max(0, Math.min(1, (event.clientY - box.top) / box.height))
+  };
+}
+
+surface.onpointerdown = (event) => {
+  if (!connected || !desktop.naturalWidth) return;
+  surface.setPointerCapture(event.pointerId);
+  points.set(event.pointerId, event.clientY);
+  if (points.size === 1) {
+    dragStart = {x:event.clientX, y:event.clientY, position:position(event)};
+    dragging = false;
+  }
+  else if (points.size === 2) {
+    multi = true;
+    scrollY = 0;
+    send({type:'release'});
+  }
+};
+surface.onpointermove = (event) => {
+  if (!points.has(event.pointerId)) return;
+  const delta = event.clientY - points.get(event.pointerId);
+  points.set(event.pointerId, event.clientY);
+  if (points.size === 2) {
+    scrollY += delta / 2;
+    if (Math.abs(scrollY) >= 22) {
+      send({type:'scroll', direction:Math.sign(scrollY)});
+      scrollY = 0;
+    }
+  } else if (!multi) {
+    if (!dragging && Math.hypot(event.clientX - dragStart.x, event.clientY - dragStart.y) >= 7) {
+      send({type:'down', ...dragStart.position});
+      dragging = true;
+    }
+    if (dragging) send({type:'move', ...position(event)});
+  }
+};
+surface.onpointerup = (event) => {
+  if (!points.delete(event.pointerId)) return;
+  if (!multi) {
+    if (!dragging) send({type:'down', ...position(event)});
+    send({type:'up', ...position(event)});
+  }
+  if (!points.size) multi = false;
+};
+surface.onpointercancel = (event) => {
+  points.delete(event.pointerId);
+  if (!points.size) multi = false;
+  send({type:'release'});
+};
+
+const input = document.getElementById('input');
+document.getElementById('send').onclick = () => {
+  if (!connected || !input.value) return;
+  const characters = Array.from(input.value);
+  input.value = characters.slice(128).join('');
+  send({type:'text', text:characters.slice(0, 128).join('')});
+};
+document.getElementById('backspace').onclick = () => send({type:'key', key:'Backspace'});
+document.getElementById('enter').onclick = () => send({type:'key', key:'Enter'});
+document.getElementById('close').onclick = () => {
+  closed = true;
+  Pulse.close();
+};
+
+void refreshFrames();
+</script>
+</html>

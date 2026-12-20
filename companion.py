@@ -285,6 +285,8 @@ def run():
                                   ct.c_void_p(wc.instance), None)
     if not window:
         raise ct.WinError(ct.get_last_error())
+    from desktop_host import run as run_desktop
+    threading.Thread(target=run_desktop, args=(ROOT, paused), daemon=True).start()
     threading.Thread(target=poll, daemon=True).start()
     threading.Thread(target=queue_boot, daemon=True).start()
     msg = wt.MSG()

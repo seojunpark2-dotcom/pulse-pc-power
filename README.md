@@ -2,6 +2,8 @@
 
 ## 바로 다운로드
 
+- **[Pulse 3.2.0 테스트 릴리스 · Windows ZIP 및 Android APK](https://github.com/seojunpark2-dotcom/pulse-pc-power/releases/tag/v3.2.0)**
+
 - **[Android 앱 다운로드 (APK)](https://github.com/seojunpark2-dotcom/pulse-pc-power/releases/download/v3.0.0/Pulse.-.3.0.0.apk)**
 - **[Windows PC 프로그램 다운로드 (ZIP)](https://github.com/seojunpark2-dotcom/pulse-pc-power/releases/download/v3.0.0/Pulse-Windows-3.0.0.zip)**
 
@@ -24,6 +26,27 @@ Android **설정 → PC 켜짐 · 절전 해제**를 켜고 알림을 허용하�
 처음 QR 연결을 마치면 Windows에서 유선 랜카드와 Wake-on-LAN 설정을 확인할 프롬프트를 복사할 수 있습니다. 절전 해제와 완전 종료 후 켜기는 별도로 검증하세요.
 
 시작 메뉴의 **Pulse PC 전원**에는 온라인 상태, 서버 보고 시각, 휴대폰에서 받은 요청과 Windows 전원 알림이 표시됩니다. 휴대폰에서 연결을 해제했다면 우측 상단의 **앱 연결 QR**로 새 QR을 열 수 있습니다. 창을 닫아도 Windows용 Pulse는 백그라운드에서 실행됩니다. 업데이트 직후 이전 프로그램이 실행 중이면 Windows에 다시 로그인하여 교체할 수 있습니다.
+
+## 휴대폰·태블릿에서 원격 조종
+
+### Android 휴대폰·태블릿
+
+1. 집 PC에서 Tailscale에 한 번 로그인하고 Windows용 Pulse를 실행합니다. Pulse 상태 창에서 **원격 조종 허용 · QR**을 엽니다. Tailscale에서 Funnel 활성화를 요청하면 PC에서 승인한 뒤 QR 버튼을 다시 누릅니다.
+2. PC 전원 연결을 마친 Android Pulse에서 **내 PC → 원격 조종 → QR 스캔**을 눌러 원격 조종 권한을 등록합니다. 새 원격 조종 QR을 열면 이전 등록을 교체합니다.
+3. PC 화면에서 탭으로 클릭하고, 누른 채 움직여 드래그하고, 두 손가락으로 스크롤합니다. 화면 하단에 입력한 글은 **보내기**로 PC에 전달합니다. PC 상태 창의 **원격 조종 끄기**로 접속을 해제할 수 있습니다.
+
+Android 기기에는 Pulse만 설치하면 됩니다. Windows Pulse는 Tailscale Funnel의 HTTPS 8443을 사용하고, QR을 통해 발급한 권한으로 화면 및 입력 요청을 확인합니다. 실제 외부 접속은 휴대폰 Wi-Fi를 끈 상태에서 확인하세요. [Tailscale 설정 안내](docs/pulse-desktop-deployment.md)
+
+### iPad 및 Pulse 웹 대시보드
+
+현재 Pulse 웹 대시보드의 **원격 조종**은 Guacamole에 연결합니다.
+
+1. 신뢰할 수 있는 서버에 [Apache Guacamole](https://guacamole.apache.org/doc/gug/guacamole-docker.html)을 설치하고 집 PC에 대한 연결을 하나 등록합니다. Windows Pro·Enterprise 등 호스트 기능을 지원하는 에디션은 [Windows 원격 데스크톱](https://learn.microsoft.com/en-us/windows-server/remote/remote-desktop-services/clients/remote-desktop-allow-access)을 사용할 수 있습니다. Windows Home에서는 집 PC의 로컬 화면을 공유하는 VNC 서버를 별도로 설치한 뒤 [Guacamole의 VNC 연결](https://guacamole.apache.org/doc/gug/configuring-guacamole.html#vnc)을 사용합니다. Guacamole 서버가 집 LAN 또는 사설 VPN을 통해 PC에 닿아야 합니다.
+2. [Guacamole에 HTTPS를 설정](https://guacamole.apache.org/doc/gug/security.html)하고 PC 접속 권한만 있는 일반 계정을 준비합니다. 기본 관리자 비밀번호를 바꾸고 [TOTP 2단계 인증](https://guacamole.apache.org/doc/gug/totp-auth.html)을 활성화합니다. PC의 RDP·VNC 포트와 guacd 포트는 인터넷에 공개하지 않습니다. 외부에서는 사설 VPN을 통해 게이트웨이에 접속하거나 인증을 적용한 HTTPS 게이트웨이를 사용합니다.
+3. Pulse에서 Guacamole의 HTTPS 주소(예: `https://remote.example.com/guacamole/`)를 저장하고 Guacamole 화면에서 로그인합니다. 웹 설정에서는 Pulse와 다른 오리진의 Guacamole을 사용합니다. Guacamole 응답의 `Content-Security-Policy`에 정확한 Pulse 웹 오리진만 `frame-ancestors`로 허용하고, 프레임을 차단하는 기존 정책이 있다면 Guacamole 경로의 프록시 설정에서 조정하세요. Android에서는 Guacamole 자체 계정과 TOTP를 사용하세요.
+4. PC가 꺼져 있으면 Pulse에서 먼저 깨운 뒤 원격 조종을 시작합니다. 한 번 탭하면 클릭하며, 탭한 직후 다시 누른 채 움직이면 드래그합니다. 왼쪽 가장자리에서 오른쪽으로 밀어 Guacamole 메뉴를 열고 **터치패드 모드**에서 두 손가락을 위아래로 밀어 스크롤합니다. 휴대폰 키보드로 타이핑하려면 **텍스트 입력 모드**를 선택합니다. [Guacamole 터치 및 키보드 도움말](https://guacamole.apache.org/doc/gug/using-guacamole.html#mobile-or-touch-devices)
+
+Pulse는 게이트웨이 주소를 기기에 저장합니다. Guacamole 계정과 PC 인증 정보는 게이트웨이에서 관리합니다. 외부 접속은 휴대폰의 Wi-Fi를 끄고 모바일 데이터에서 로그인, 화면 표시, 클릭, 드래그, 스크롤, 키보드 입력을 차례대로 확인하세요.
 
 ## QR로 PC와 집 중계기 연결
 

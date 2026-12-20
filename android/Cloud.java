@@ -11,8 +11,8 @@ import javax.net.ssl.HttpsURLConnection;
 import org.json.JSONObject;
 
 final class Cloud {
-    private static final String URL_RPC = "https://jtqnaiegfrahylubqqix.supabase.co/rest/v1/rpc/";
-    private static final String API = "sb_publishable_3K9NJuCd4RFEvvMhpsNUkA_64JgA9VX";
+    static final String URL_RPC = "https://jtqnaiegfrahylubqqix.supabase.co/rest/v1/rpc/";
+    static final String API = "sb_publishable_3K9NJuCd4RFEvvMhpsNUkA_64JgA9VX";
 
     static String key(String code) throws Exception {
         byte[] hash = MessageDigest.getInstance("SHA-256").digest(code.getBytes(StandardCharsets.US_ASCII));

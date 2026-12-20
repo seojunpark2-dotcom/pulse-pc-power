@@ -16,6 +16,7 @@ import java.util.concurrent.*;
 public class Main extends Activity {
     private SharedPreferences prefs;
     private static final int SCAN_PHONE = 21;
+    private static final int SCAN_DESKTOP = 24;
     private static final int ALLOW_POWER_ALERTS = 22, ALLOW_HOME_WIFI = 23;
     private static final int BACKGROUND = 0xff101722, SURFACE = 0xff1a2533;
     private static final int TEXT = 0xfff1f5fa, SECONDARY = 0xffa9b8ca, MINT = 0xff72e5bc;
@@ -147,6 +148,7 @@ public class Main extends Activity {
         powerLayout.topMargin = dp(16);
         powerLayout.bottomMargin = dp(28);
         panel.addView(power, powerLayout);
+        button("원격 조종", MINT, BACKGROUND, this::openRemoteDesktop);
         sleep = button("절전 모드 진입", SURFACE, TEXT, () -> command("sleep"));
         requestStatus = label(lastRequest, 15, SECONDARY);
         requestStatus.setGravity(Gravity.CENTER);
@@ -157,10 +159,49 @@ public class Main extends Activity {
         renderPowerState();
     }
 
+    private void openRemoteDesktop() {
+        if (!NativeDesktop.validCode(prefs.getString(NativeDesktop.PREF, ""))) {
+            new AlertDialog.Builder(this).setTitle("원격 조종 등록")
+                .setMessage("Windows Pulse에서 원격 조종 허용을 누른 뒤 QR을 스캔하세요.")
+                .setNegativeButton("취소", null)
+                .setPositiveButton("QR 스캔", (d, i) -> scan(SCAN_DESKTOP)).show();
+            return;
+        }
+        startActivity(new Intent(this, NativeDesktop.class));
+    }
+
+    private void configureRemoteDesktop() {
+        EditText address = new EditText(this);
+        address.setSingleLine(true);
+        address.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+            | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        address.setHint("https://remote.example.com/guacamole/");
+        address.setText(prefs.getString(RemoteDesktop.PREF, ""));
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle("원격 조종 주소")
+            .setMessage("집 PC가 등록된 Guacamole의 HTTPS 주소를 입력하세요.")
+            .setView(address)
+            .setNegativeButton("취소", null)
+            .setNeutralButton("주소 삭제", (d, i) -> prefs.edit().remove(RemoteDesktop.PREF).apply())
+            .setPositiveButton("저장", null)
+            .show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            java.net.URI gateway = RemoteDesktopAddress.parse(address.getText().toString().trim());
+            if (gateway == null) {
+                address.setError("로그인 정보가 없는 HTTPS 주소를 입력하세요.");
+                return;
+            }
+            prefs.edit().putString(RemoteDesktop.PREF, gateway.toASCIIString()).apply();
+            dialog.dismiss();
+            openRemoteDesktop();
+        });
+    }
+
     private void showSettings() {
         settingsOpen = true;
         page();
         header("설정", "돌아가기", this::showControls);
+        button("원격 조종 QR 다시 등록", SURFACE, TEXT, () -> scan(SCAN_DESKTOP));
         label("알림", 15, SECONDARY);
         alerts = new Switch(this);
         alerts.setText("PC 켜짐 · 절전 해제");
@@ -258,11 +299,19 @@ public class Main extends Activity {
     }
 
     private void scan(int role) {
-        if (!pending) startActivityForResult(new Intent(this, Scan.class), role);
+        if (!pending) startActivityForResult(new Intent(this, Scan.class).putExtra("desktop", role == SCAN_DESKTOP), role);
     }
 
     @Override protected void onActivityResult(int role, int result, Intent data) {
         super.onActivityResult(role, result, data);
+        if (role == SCAN_DESKTOP && result == RESULT_OK && data != null) {
+            String code = data.getStringExtra("qr");
+            if (NativeDesktop.validCode(code)) {
+                prefs.edit().putString(NativeDesktop.PREF, code).apply();
+                openRemoteDesktop();
+            }
+            return;
+        }
         if (result != RESULT_OK || data == null || pending || role != SCAN_PHONE) return;
         byte[] invite;
         try {

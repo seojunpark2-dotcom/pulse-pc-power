@@ -13,6 +13,13 @@ button{font:inherit;cursor:pointer;border-radius:14px;padding:14px;border:1px so
 button:disabled{opacity:.5}button:focus-visible{outline:3px solid white}
 #wake{display:grid;place-items:center;background:#66f4c2;color:#09281e;margin:24px 0 12px;font-weight:750}
 #shutdown{color:#ffc6c1}#feedback{min-height:3em;color:#bbd0e5;font-size:14px}
+#remote-open{margin-top:12px;background:#66f4c2;color:#09281e;font-weight:750}
+dialog{border:1px solid #405570;border-radius:16px;background:#101e33;color:inherit}
+dialog::backdrop{background:#000a}dialog form{display:grid;gap:12px}dialog input{font:inherit;width:100%;padding:10px}
+#remote-session{width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;border-radius:0}
+#remote-session[open]{display:grid;grid-template-rows:auto minmax(0,1fr)}
+#remote-session header{padding:max(8px,env(safe-area-inset-top)) 8px 8px}
+#remote-session button{width:auto;padding:8px}#remote-view{width:100%;height:100%;border:0;background:white}
 </style></head><body><main>
 <header><img src="/icon.svg" width="35" height="35" alt="">Pulse</header>
 <section><h1>내 데스크톱</h1><p id="status" role="status">연결 확인 중</p>
@@ -20,7 +27,86 @@ button:disabled{opacity:.5}button:focus-visible{outline:3px solid white}
 <button id="sleep" disabled>절전 모드</button>
 <button id="shutdown" disabled>PC 종료</button>
 <p id="feedback" role="status"></p><button id="refresh">상태 새로고침</button>
-</section></main><script>
+<button id="remote-open">원격 조종</button>
+<button id="remote-settings">원격 조종 주소 설정</button>
+</section></main>
+<dialog id="remote-config" aria-labelledby="remote-title">
+<form method="dialog" id="remote-form">
+<label id="remote-title" for="remote-address">Guacamole HTTPS 주소</label>
+<input id="remote-address" type="url" placeholder="https://remote.example.com/guacamole/" required>
+<button value="save">저장하고 연결</button>
+<button value="clear" formnovalidate>주소 삭제</button>
+<button value="cancel" formnovalidate>취소</button>
+</form></dialog>
+<dialog id="remote-session" aria-label="PC 원격 조종">
+<header><button id="remote-close">닫기</button><button id="remote-help">터치 · 키보드 도움말</button></header>
+</dialog><script>
+const remoteConfig = document.getElementById('remote-config');
+const remoteSession = document.getElementById('remote-session');
+const remoteAddress = document.getElementById('remote-address');
+const remoteKey = 'pulse.remoteDesktopUrl';
+let remoteUrl = '';
+try { remoteUrl = localStorage.getItem(remoteKey) || ''; } catch {}
+function gatewayUrl(value) {
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'https:' && url.origin !== location.origin
+        && !url.username && !url.password && !url.search && !url.hash && url.port !== '0') return url.href;
+  } catch {}
+  return '';
+}
+function saveGateway(value) {
+  remoteUrl = value;
+  try {
+    if (value) localStorage.setItem(remoteKey, value);
+    else localStorage.removeItem(remoteKey);
+  } catch {}
+}
+function configureGateway() {
+  remoteAddress.value = remoteUrl;
+  remoteAddress.setCustomValidity('');
+  remoteConfig.showModal();
+}
+function openRemote(url) {
+  const frame = document.createElement('iframe');
+  frame.id = 'remote-view';
+  frame.title = '집 PC 원격 화면';
+  frame.referrerPolicy = 'no-referrer';
+  frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms');
+  frame.src = url;
+  remoteSession.append(frame);
+  remoteSession.showModal();
+}
+document.getElementById('remote-open').onclick = () => {
+  const url = gatewayUrl(remoteUrl);
+  if (url) openRemote(url);
+  else configureGateway();
+};
+document.getElementById('remote-settings').onclick = configureGateway;
+remoteAddress.oninput = () => remoteAddress.setCustomValidity('');
+document.getElementById('remote-form').onsubmit = (event) => {
+  const action = event.submitter.value;
+  if (action === 'clear') saveGateway('');
+  if (action !== 'save') return;
+  event.preventDefault();
+  const url = gatewayUrl(remoteAddress.value.trim());
+  if (!url) {
+    remoteAddress.setCustomValidity('Pulse와 다른 도메인의 HTTPS 주소를 로그인 정보 없이 입력하세요.');
+    remoteAddress.reportValidity();
+    return;
+  }
+  saveGateway(url);
+  remoteConfig.close();
+  openRemote(url);
+};
+document.getElementById('remote-close').onclick = () => remoteSession.close();
+remoteSession.onclose = () => document.getElementById('remote-view')?.remove();
+document.getElementById('remote-help').onclick = () => alert(
+  '탭하면 클릭합니다. 탭한 직후 다시 누른 채 움직이면 드래그합니다.\n\n'
+  + '왼쪽 가장자리에서 오른쪽으로 밀어 Guacamole 메뉴를 여세요. '
+  + '터치패드 모드에서 두 손가락을 위아래로 밀면 스크롤합니다. '
+  + '휴대폰 키보드는 텍스트 입력 모드에서 사용하세요.'
+);
 const statusLine = document.getElementById('status');
 const feedback = document.getElementById('feedback');
 const wake = document.getElementById('wake');
