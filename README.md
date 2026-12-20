@@ -1,6 +1,7 @@
 # Pulse
 
-**[Pulse 3.2.1 다운로드 · Windows ZIP 및 Android APK](https://github.com/seojunpark2-dotcom/pulse-pc-power/releases/tag/v3.2.1)**
+- **[Windows 프로그램 3.2.1 (ZIP)](https://github.com/seojunpark2-dotcom/pulse-pc-power/releases/download/v3.2.1/Pulse.Windows.-.3.2.1.zip)**
+- **[Android 앱 3.2.1 (APK)](https://github.com/seojunpark2-dotcom/pulse-pc-power/releases/download/v3.2.1/Pulse.-.3.2.1.apk)**
 
 3.2.1은 앱 연결 QR 한 번으로 전원 제어와 원격 조종을 함께 등록합니다.
 
