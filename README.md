@@ -1,6 +1,14 @@
-# Pulse 3.0.0
+# Pulse
 
-## 바로 다운로드
+## Pulse 3.2.0 테스트 다운로드
+
+- **[Android APK](https://github.com/seojunpark2-dotcom/pulse-pc-power/releases/download/v3.2.0/Pulse.-.3.2.0.apk)**
+- **[Windows ZIP](https://github.com/seojunpark2-dotcom/pulse-pc-power/releases/download/v3.2.0/Pulse.Windows.-.3.2.0.zip)**
+- [릴리스 안내와 SHA-256](https://github.com/seojunpark2-dotcom/pulse-pc-power/releases/tag/v3.2.0)
+
+실제 휴대폰의 모바일 데이터에서 화면과 입력을 확인하는 단계가 남아 있습니다.
+
+## 안정판 3.0.0 다운로드
 
 - **[Android 앱 다운로드 (APK)](https://github.com/seojunpark2-dotcom/pulse-pc-power/releases/download/v3.0.0/Pulse.-.3.0.0.apk)**
 - **[Windows PC 프로그램 다운로드 (ZIP)](https://github.com/seojunpark2-dotcom/pulse-pc-power/releases/download/v3.0.0/Pulse-Windows-3.0.0.zip)**
