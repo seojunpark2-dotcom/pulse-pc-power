@@ -1,5 +1,12 @@
 # Pulse 3.0.0
 
+## 바로 다운로드
+
+- **[Android 앱 다운로드 (APK)](https://github.com/seojunpark2-dotcom/pulse-pc-power/releases/download/v3.0.0/Pulse.-.3.0.0.apk)**
+- **[Windows PC 프로그램 다운로드 (ZIP)](https://github.com/seojunpark2-dotcom/pulse-pc-power/releases/download/v3.0.0/Pulse-Windows-3.0.0.zip)**
+
+GitHub 로그인 없이 받을 수 있습니다. [최신 릴리스와 변경 내역](https://github.com/seojunpark2-dotcom/pulse-pc-power/releases/latest)
+
 ## Windows 잠금 화면에서 종료
 
 Windows용 Pulse는 잠금 오류로 정상 종료가 거부됐을 때 강제 종료를 재시도할 수 있습니다. 사용할 PC에서 `%LOCALAPPDATA%\PulsePower\allow-locked-shutdown` 파일을 만들면 이 옵션이 활성화됩니다. 강제 종료 시 저장하지 않은 작업이 사라질 수 있습니다. Android 앱의 기존 종료 버튼으로 요청할 수 있습니다.
@@ -12,11 +19,7 @@ Windows용 Pulse는 잠금 오류로 정상 종료가 거부됐을 때 강제 �
 
 Android **설정 → PC 켜짐 · 절전 해제**를 켜고 알림을 허용하면 PC에서 직접 켜거나 절전을 해제했을 때도 알림을 받을 수 있습니다. Windows용 Pulse 2.5.0과 서버의 `cloud_power_events.sql`이 필요합니다. 부팅 알림은 Windows 로그인 후 Pulse가 실행되고 서버에 연결되면 전달됩니다. Android에서 알림을 켜 두면 알림 확인 서비스가 백그라운드에서 실행됩니다. 배터리 절약 정책이나 네트워크 단절로 전달이 늦어질 수 있습니다.
 
-## 바로 다운로드
-
-[최신 릴리스](https://github.com/seojunpark2-dotcom/pulse-pc-power/releases/latest)에서 Windows ZIP과 Android APK를 받을 수 있습니다.
-
-두 파일 모두 GitHub 로그인 없이 다운로드할 수 있습니다.
+## Windows 연결 안내
 
 처음 QR 연결을 마치면 Windows에서 유선 랜카드와 Wake-on-LAN 설정을 확인할 프롬프트를 복사할 수 있습니다. 절전 해제와 완전 종료 후 켜기는 별도로 검증하세요.
 
