@@ -9,9 +9,11 @@ from pathlib import Path
 import re
 import secrets
 import shutil
+import struct
 import subprocess
 import time
-from http.server import BaseHTTPRequestHandler, HTTPServer
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.request import urlopen
 
 LOCAL = ("127.0.0.1", 47631)
@@ -177,10 +179,8 @@ class DesktopInput:
 
 
 
-class DesktopServer(HTTPServer):
-    # The local reverse proxy connects over loopback. Process one request at a time
-    # so pointer events cannot race desktop lock checks or key rotation.
-    timeout = 0.25
+class DesktopServer(ThreadingHTTPServer):
+    daemon_threads = True
 
     def __init__(self, root, paused, desktop, capture, address=LOCAL):
         self.root = root
@@ -190,12 +190,36 @@ class DesktopServer(HTTPServer):
         self.last_input = 0
         self.last_frame = 0
         self.active_key = None
+        self.input_lock = threading.Lock()
+        self.capture_lock = threading.Lock()
+        self.stream_slot = threading.Lock()
+        self.slots = threading.BoundedSemaphore(12)
         super().__init__(address, DesktopRequest)
 
     def get_request(self):
         connection, address = super().get_request()
         connection.settimeout(2)
         return connection, address
+
+    def process_request(self, request, address):
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, address)
+        except Exception:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, address):
+        try:
+            super().process_request_thread(request, address)
+        finally:
+            self.slots.release()
+
+    def service_actions(self):
+        with self.input_lock:
+            self.maintain()
 
     def key(self):
         try:
@@ -236,37 +260,100 @@ class DesktopRequest(BaseHTTPRequestHandler):
         if not self.server.available():
             self.reply(423)
             return None
-        self.server.maintain()
         return key
 
     def do_GET(self):
         if self.path == "/pulse-desktop/health":
             self.reply(200, b"pulse-funnel-v1")
             return
-        if self.path != "/pulse-desktop/frame":
+        stream = self.path == "/pulse-desktop/stream"
+        if not stream and self.path != "/pulse-desktop/frame":
             self.reply(404)
             return
         key = self.authorized()
         if not key:
             return
-        now = time.monotonic()
-        if now - self.server.last_frame < 0.125:
-            self.reply(429)
-            return
-        self.server.last_frame = now
         try:
-            image = self.server.capture()
-            image.thumbnail((1000, 700))
-            output = io.BytesIO()
-            image.save(output, format="JPEG", quality=55)
-        except (OSError, ValueError):
-            self.reply(503)
+            if not stream:
+                self.frame(key)
+            elif self.server.stream_slot.acquire(blocking=False):
+                try:
+                    self.stream(key)
+                finally:
+                    self.server.stream_slot.release()
+            else:
+                self.reply(429)
+        except (ConnectionError, TimeoutError):
+            pass
+
+    def allowed(self, key):
+        return self.server.key() == key and self.server.available()
+
+    def jpeg(self, size, quality):
+        image = self.server.capture()
+        image.thumbnail(size)
+        output = io.BytesIO()
+        image.save(output, format="JPEG", quality=quality)
+        return output.getvalue()
+
+    def frame(self, key):
+        with self.server.capture_lock:
+            now = time.monotonic()
+            frame = None
+            status = 429
+            if now - self.server.last_frame >= 0.125:
+                self.server.last_frame = now
+                try:
+                    frame = self.jpeg((1000, 700), 55)
+                except (OSError, ValueError):
+                    status = 503
+        if frame is None:
+            self.reply(status)
             return
-        if self.server.key() != key or not self.server.available():
+        if not self.allowed(key):
             self.reply(423)
             return
         (self.server.root / "desktop-connected").touch()
-        self.reply(200, output.getvalue(), "image/jpeg")
+        self.reply(200, frame, "image/jpeg")
+
+    def stream(self, key):
+        # Each record contains a big-endian byte count followed by one JPEG.
+        # Zero-length records keep an unchanged screen alive without resending it.
+        previous = b""
+        notice = 0
+        last_connected = 0
+        while self.allowed(key):
+            started = time.monotonic()
+            try:
+                with self.server.capture_lock:
+                    frame = self.jpeg((960, 600), 48)
+            except (OSError, ValueError):
+                if not previous:
+                    self.reply(503)
+                return
+            if not self.allowed(key):
+                if not previous:
+                    self.reply(423)
+                return
+            if not previous:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/x-pulse-frames")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+            changed = frame != previous
+            if changed or started - notice >= 0.6:
+                payload = frame if changed else b""
+                self.wfile.write(struct.pack("!I", len(payload)) + payload)
+                notice = started
+                if changed:
+                    previous = frame
+            now = time.monotonic()
+            if now - last_connected >= 1:
+                (self.server.root / "desktop-connected").touch()
+                last_connected = now
+            # Pace large frames as well as capture frequency. Avoid a backlog of old frames.
+            interval = max(1 / 15, len(frame) / 450_000 if changed else 0)
+            time.sleep(max(0, started + interval - now))
 
     def do_POST(self):
         if self.path != "/pulse-desktop/input":
@@ -287,21 +374,20 @@ class DesktopRequest(BaseHTTPRequestHandler):
         if not isinstance(events, list) or len(events) > 24 or not all(isinstance(e, dict) for e in events):
             self.reply(400)
             return
-        if self.server.key() != key or not self.server.available():
-            self.reply(423)
-            return
-        self.server.last_input = time.monotonic()
-        for event in events:
-            self.server.desktop.input(event)
-        self.reply(204)
+        with self.server.input_lock:
+            allowed = self.allowed(key)
+            if allowed:
+                self.server.maintain()
+                self.server.last_input = time.monotonic()
+                for event in events:
+                    self.server.desktop.input(event)
+        self.reply(204 if allowed else 423)
 
 
 def run(root, paused):
     try:
         from PIL import ImageGrab
         with DesktopServer(root, paused, DesktopInput(), ImageGrab.grab) as server:
-            while True:
-                server.handle_request()
-                server.maintain()
+            server.serve_forever(poll_interval=0.25)
     except (ImportError, OSError):
         (root / "desktop-connected").unlink(missing_ok=True)

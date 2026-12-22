@@ -14,7 +14,7 @@ from companion import ROOT, credentials
 from cloud import PUBLISHABLE, RPC_ROOT, sign
 from pairing import confirmed, publish
 
-PACKAGE = ROOT / "windows-3.2.1"
+PACKAGE = ROOT / "windows-3.2.3"
 
 WOL_PROMPT = """이 Windows PC에서 Pulse의 Wake-on-LAN을 설정해 줘.
 먼저 실제 유선 이더넷 랜카드와 매직 패킷 설정, Windows의 깨우기 허용 상태를 읽어서 결과를 알려줘. 여러 랜카드가 있으면 어떤 장치를 설정할지 확인해 줘.
