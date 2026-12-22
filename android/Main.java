@@ -241,6 +241,17 @@ public class Main extends Activity {
         label("연결", 15, SECONDARY);
         relayStatus = label("", 15, SECONDARY);
         renderRelay();
+        if (prefs.getBoolean("homeRelay", false)) {
+            label("화면을 꺼도 중계기가 연결을 유지하도록 배터리 최적화에서 Pulse를 제외해 주세요.", 14, SECONDARY);
+            button("중계기 배터리 설정", SURFACE, TEXT, () -> {
+                try {
+                    startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                } catch (ActivityNotFoundException error) {
+                    startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.parse("package:" + getPackageName())));
+                }
+            });
+        }
         button(prefs.getBoolean("homeRelay", false) ? "집 중계기 끄기" : "이 기기를 집 중계기로 사용",
             SURFACE, TEXT, () -> {
             if (prefs.getBoolean("homeRelay", false)) {
@@ -467,7 +478,6 @@ public class Main extends Activity {
         io.execute(() -> {
             String result;
             boolean connectedRelay = false;
-            boolean relayWakeAttempted = false;
             try {
                 if (action.equals("sleep") || action.equals("shutdown")) {
                     result = Cloud.send(key, action);
@@ -476,16 +486,19 @@ public class Main extends Activity {
                     result = response.getString("result");
                     connectedRelay = response.optBoolean("relay");
                     if (action.equals("wake")) {
-                        if (result.equals("online")) result = "alreadyOnline";
-                        else if (connectedRelay) {
-                            relayWakeAttempted = true;
-                            result = Cloud.send(key, "wake");
-                            if ("unavailable".equals(result)) result = "relayOffline";
-                        }
-                        else result = result.equals("unpaired") ? "error" : "relayOffline";
+                        java.util.Set<String> homes = HomeWifi.saved(prefs);
+                        String ssid = homes.isEmpty() ? null : HomeWifi.current(this);
+                        boolean onHomeWifi = ssid != null && homes.contains(ssid);
+                        result = WakeRoute.send(result, connectedRelay, onHomeWifi, () -> {
+                            if (ssid != null && !onHomeWifi) return "noWifi";
+                            Cloud.Wifi wifi = Cloud.wifi(this);
+                            if (wifi == null) return "noWifi";
+                            Cloud.wake(key, response.getString("target"), wifi);
+                            return "sent";
+                        }, () -> Cloud.send(key, "wake"));
                     }
                 }
-            } catch (Exception e) { result = relayWakeAttempted ? "wakeUnconfirmed" : "error"; }
+            } catch (Exception e) { result = "error"; }
             String value = result;
             boolean connected = connectedRelay;
             runOnUiThread(() -> {
@@ -520,7 +533,9 @@ public class Main extends Activity {
                     } else {
                         pcState.failed();
                         if ("relayOffline".equals(value)) {
-                            setFeedback("집 중계기가 오프라인이에요. 공기계의 집 Wi-Fi와 Pulse 중계기 알림을 확인하세요.");
+                            setFeedback("집 Wi-Fi에 연결하거나 공기계의 Wi-Fi와 Pulse 중계기 알림을 확인하세요.");
+                        } else if ("localWakeFailed".equals(value)) {
+                            setFeedback("Wi-Fi로 PC 깨우기 신호를 보내지 못했어요. 집 Wi-Fi 연결을 확인하세요.");
                         } else {
                             setFeedback("요청에 실패했어요. PC 연결을 확인해 주세요.");
                         }

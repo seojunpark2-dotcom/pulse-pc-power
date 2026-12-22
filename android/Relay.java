@@ -8,6 +8,8 @@ import java.util.concurrent.*;
 public class Relay extends Service {
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
 
+    private PowerManager.WakeLock wakeLock;
+
     public IBinder onBind(Intent i) { return null; }
 
     public void onCreate() {
@@ -18,6 +20,9 @@ public class Relay extends Service {
         startForeground(7, new Notification.Builder(this, "relay").setSmallIcon(R.drawable.icon)
             .setContentTitle("Pulse · 집 중계기 실행 중").setContentText("탭하여 연결 확인")
             .setContentIntent(open).setOngoing(true).build());
+        PowerManager power = getSystemService(PowerManager.class);
+        wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Pulse:HomeRelay");
+        wakeLock.acquire();
         worker.scheduleWithFixedDelay(this::check, 0, 3, TimeUnit.SECONDS);
     }
 
@@ -42,10 +47,16 @@ public class Relay extends Service {
         }
     }
 
-    public int onStartCommand(Intent i, int flags, int id) { return START_STICKY; }
+    public int onStartCommand(Intent i, int flags, int id) {
+        SharedPreferences prefs = getSharedPreferences("pulse", 0);
+        if (prefs.getBoolean("homeRelay", false) && prefs.contains("key")) return START_STICKY;
+        stopSelf(id);
+        return START_NOT_STICKY;
+    }
 
     public void onDestroy() {
         worker.shutdownNow();
+        if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         super.onDestroy();
     }
 }

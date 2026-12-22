@@ -8,8 +8,10 @@ import android.content.SharedPreferences;
 public final class RelayBoot extends BroadcastReceiver {
     @Override public void onReceive(Context context, Intent intent) {
         SharedPreferences prefs = context.getSharedPreferences("pulse", 0);
-        if (!Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction()) || !prefs.contains("key")) return;
-        PowerAlerts.start(context);
+        String action = intent.getAction();
+        boolean boot = Intent.ACTION_BOOT_COMPLETED.equals(action);
+        if ((!boot && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) || !prefs.contains("key")) return;
+        if (boot) PowerAlerts.start(context);
         if (!prefs.getBoolean("homeRelay", false)) return;
         try {
             context.startForegroundService(new Intent(context, Relay.class));

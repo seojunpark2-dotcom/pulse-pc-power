@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="kr.pulse.power" android:versionCode="20" android:versionName="3.2.1">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="kr.pulse.power" android:versionCode="21" android:versionName="3.2.2">
  <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
  <uses-permission android:name="android.permission.INTERNET"/>
  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
@@ -13,6 +13,7 @@
  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
  <uses-permission android:name="android.permission.CAMERA"/>
  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+ <uses-permission android:name="android.permission.WAKE_LOCK"/>
  <uses-feature android:name="android.hardware.camera" android:required="false"/>
  <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
  <application android:label="Pulse" android:icon="@drawable/icon" android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar">
@@ -30,7 +31,10 @@
     android:value="User-enabled monitoring of a paired PC for startup and sleep-resume notifications"/>
   </service>
   <receiver android:name=".RelayBoot" android:exported="false">
-   <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter>
+   <intent-filter>
+    <action android:name="android.intent.action.BOOT_COMPLETED"/>
+    <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+   </intent-filter>
   </receiver>
  </application>
 </manifest>
