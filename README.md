@@ -1,9 +1,9 @@
 # Pulse
 
-- **[Windows 프로그램 3.2.1 (ZIP)](https://github.com/seojunpark2-dotcom/pulse-pc-power/releases/download/v3.2.1/Pulse.Windows.-.3.2.1.zip)**
-- **[Android 앱 3.2.1 (APK)](https://github.com/seojunpark2-dotcom/pulse-pc-power/releases/download/v3.2.1/Pulse.-.3.2.1.apk)**
+- **[Windows 프로그램 3.2.3 (ZIP)](https://github.com/seojunpark2-dotcom/pulse-pc-power/releases/download/v3.2.3/Pulse.Windows.-.3.2.3.zip)**
+- **[Android 앱 3.2.3 (APK)](https://github.com/seojunpark2-dotcom/pulse-pc-power/releases/download/v3.2.3/Pulse.-.3.2.3.apk)**
 
-3.2.1은 앱 연결 QR 한 번으로 전원 제어와 원격 조종을 함께 등록합니다.
+3.2.3은 원격 화면을 연속 전송하고 화면 캡처와 터치 입력을 분리합니다. 연속 송출을 사용하려면 Windows 프로그램과 Android 앱을 모두 업데이트하세요.
 
 ## Windows 잠금 화면에서 종료
 
